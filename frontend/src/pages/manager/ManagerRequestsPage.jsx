@@ -1,10 +1,9 @@
 import { useState, useMemo } from 'react';
-import { Plus, Search, RotateCcw, CheckCircle } from 'lucide-react';
+import { Plus, Search, RotateCcw, Star, HardHat } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
-import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDate } from '../../utils/format';
 import { 
-  REQUEST_STATUS, URGENCY, URGENCY_LABELS, PAGE_SIZE 
+  REQUEST_STATUS, URGENCY, URGENCY_LABELS, PAGE_SIZE, REQUEST_CATEGORIES 
 } from '../../utils/constants';
 import CreateRequestModal from '../../components/domain/CreateRequestModal';
 import RequestModal from '../../components/domain/RequestModal';
@@ -23,12 +22,12 @@ const URGENCY_VARIANTS = {
 };
 
 export default function ManagerRequestsPage() {
-  const { requests, premises, tenants, contracts, activeComplex, completeRequest } = useAppContext();
-  const toast = useToast();
+  const { requests, premises, tenants, contracts, workers, activeComplex } = useAppContext();
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterUrgency, setFilterUrgency] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
   const [page, setPage] = useState(1);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -38,6 +37,7 @@ export default function ManagerRequestsPage() {
     setSearch('');
     setFilterStatus('');
     setFilterUrgency('');
+    setFilterCategory('');
     setPage(1);
   };
 
@@ -45,40 +45,30 @@ export default function ManagerRequestsPage() {
   const enrichedRequests = useMemo(() => {
     return requests.map(r => {
       const p = premises.find(pr => pr.id === r.premises_id) || {};
-      
-      // Ищем активный договор для этого помещения, чтобы узнать арендатора
       const contract = contracts.find(c => c.premises_id === p.id && c.status === 'active');
       const tenant = contract ? tenants.find(t => t.id === contract.tenant_id) : null;
+      const worker = workers.find(w => w.id === r.worker_id);
       
-      return { request: r, premises: p, tenant };
+      return { request: r, premises: p, tenant, worker };
     }).filter(item => {
       if (activeComplex !== 'Все комплексы' && item.premises.complex !== activeComplex) return false;
       if (search && !item.request.title.toLowerCase().includes(search.toLowerCase()) && !item.request.id.includes(search)) return false;
       if (filterStatus && item.request.status !== filterStatus) return false;
       if (filterUrgency && item.request.urgency !== filterUrgency) return false;
+      if (filterCategory && item.request.category !== filterCategory) return false;
       return true;
     }).sort((a, b) => new Date(b.request.created_at) - new Date(a.request.created_at));
-  }, [requests, premises, contracts, tenants, activeComplex, search, filterStatus, filterUrgency]);
+  }, [requests, premises, contracts, tenants, workers, activeComplex, search, filterStatus, filterUrgency, filterCategory]);
 
   const totalPages = Math.ceil(enrichedRequests.length / PAGE_SIZE);
   const currentRequests = enrichedRequests.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
-  const handleQuickComplete = (id, currentCost) => {
-    if (!currentCost) {
-      toast.error('Сначала укажите стоимость в карточке заявки');
-      setSelectedRequest(requests.find(r => r.id === id));
-      return;
-    }
-    completeRequest(id, currentCost);
-    toast.success('Заявка закрыта');
-  };
 
   return (
     <div className="animate-fade-in pb-10">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Заявки на обслуживание</h1>
-          <p className="text-sm text-slate-500 mt-1">Диспетчерская ремонтов и учет затрат</p>
+          <p className="text-sm text-slate-500 mt-1">Диспетчерская ремонтов, назначение рабочих и приёмка</p>
         </div>
         <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsCreateOpen(true)}>
           Создать заявку
@@ -100,14 +90,20 @@ export default function ManagerRequestsPage() {
             placeholder="Все статусы"
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
-            options={[
-              { value: REQUEST_STATUS.IN_PROGRESS, label: REQUEST_STATUS.IN_PROGRESS },
-              { value: REQUEST_STATUS.COMPLETED, label: REQUEST_STATUS.COMPLETED }
-            ]}
+            options={Object.values(REQUEST_STATUS).map(s => ({ value: s, label: s }))}
           />
         </div>
 
         <div className="w-full sm:w-48">
+          <Select 
+            placeholder="Все категории"
+            value={filterCategory}
+            onChange={(e) => { setFilterCategory(e.target.value); setPage(1); }}
+            options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+          />
+        </div>
+
+        <div className="w-full sm:w-44">
           <Select 
             placeholder="Вся срочность"
             value={filterUrgency}
@@ -128,15 +124,16 @@ export default function ManagerRequestsPage() {
               <TableRow>
                 <TableHead>№ / Дата</TableHead>
                 <TableHead>Помещение</TableHead>
-                <TableHead>Неисправность</TableHead>
+                <TableHead>Услуга и тема</TableHead>
                 <TableHead>Срочность</TableHead>
+                <TableHead>Исполнитель</TableHead>
                 <TableHead>Стоимость</TableHead>
                 <TableHead>Статус</TableHead>
                 <TableHead className="text-right">Действия</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {currentRequests.map(({ request, premises }) => (
+              {currentRequests.map(({ request, premises, worker }) => (
                 <TableRow key={request.id}>
                   <TableCell>
                     <div className="font-semibold text-slate-900">{request.id}</div>
@@ -146,13 +143,27 @@ export default function ManagerRequestsPage() {
                     <div className="font-medium text-slate-900">{premises.number || '—'}</div>
                     <div className="text-xs text-slate-500">{premises.building}</div>
                   </TableCell>
-                  <TableCell className="max-w-[200px] truncate" title={request.title}>
-                    {request.title}
+                  <TableCell>
+                    <div className="font-medium text-slate-900 truncate max-w-[200px]" title={request.title}>
+                      {request.title}
+                    </div>
+                    <div className="mt-1">
+                      <Badge variant="primary" className="text-[10px] px-1.5 py-0">{request.category || '—'}</Badge>
+                    </div>
                   </TableCell>
                   <TableCell>
                     <Badge variant={URGENCY_VARIANTS[request.urgency] || 'neutral'}>
                       {request.urgency}
                     </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {worker ? (
+                      <div className="flex items-center gap-1.5 text-sm text-slate-700">
+                        <HardHat className="w-3.5 h-3.5 text-slate-400" /> {worker.full_name.split(' ')[0]}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400 italic">Не назначен</span>
+                    )}
                   </TableCell>
                   <TableCell>
                     {request.repair_cost ? (
@@ -162,24 +173,25 @@ export default function ManagerRequestsPage() {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={request.status === REQUEST_STATUS.COMPLETED ? 'success' : 'warning'}>
-                      {request.status}
-                    </Badge>
+                    <div className="flex flex-col items-start gap-1">
+                      <Badge variant={
+                        request.status === REQUEST_STATUS.COMPLETED ? 'success' : 
+                        request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning'
+                      }>
+                        {request.status}
+                      </Badge>
+                      {request.status === REQUEST_STATUS.COMPLETED && request.quality_rating && (
+                        <span className="flex items-center gap-0.5 text-xs font-bold text-amber-500 mt-0.5">
+                          <Star className="w-3 h-3 fill-amber-500" /> {request.quality_rating}
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
                       <Button variant="secondary" size="sm" onClick={() => setSelectedRequest(request)}>
-                        Посмотреть
+                        {request.status === REQUEST_STATUS.CHECKING ? 'Проверить' : 'Посмотреть'}
                       </Button>
-                      {request.status === REQUEST_STATUS.IN_PROGRESS && (
-                        <Button 
-                          variant="success" 
-                          size="sm" 
-                          icon={<CheckCircle className="w-4 h-4" />}
-                          onClick={() => handleQuickComplete(request.id, request.repair_cost)}
-                          title="Завершить"
-                        />
-                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -205,7 +217,7 @@ export default function ManagerRequestsPage() {
       <CreateRequestModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
       
       <RequestModal 
-        key={selectedRequest?.id} // Важно: сбрасывает стейт внутри модалки при смене заявки!
+        key={selectedRequest?.id}
         isOpen={!!selectedRequest} 
         onClose={() => setSelectedRequest(null)} 
         request={selectedRequest}

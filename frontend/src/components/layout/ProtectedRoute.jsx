@@ -1,9 +1,6 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
-/**
- * Защита роутов: проверяет авторизацию и соответствие роли.
- */
 export default function ProtectedRoute({ allowedRole }) {
   const { user } = useAuth();
 
@@ -14,7 +11,12 @@ export default function ProtectedRoute({ allowedRole }) {
 
   // Если роль не совпадает — редирект в "родной" кабинет
   if (allowedRole && user.role !== allowedRole) {
-    const fallbackPath = user.role === 'manager' ? '/manager/warehouses' : '/tenant/my-warehouse';
+    let fallbackPath = '/login';
+    
+    if (user.role === 'manager') fallbackPath = '/manager/warehouses';
+    else if (user.role === 'tenant') fallbackPath = '/tenant/my-warehouse';
+    else if (user.role === 'worker') fallbackPath = '/worker/tasks';
+
     return <Navigate to={fallbackPath} replace />;
   }
 

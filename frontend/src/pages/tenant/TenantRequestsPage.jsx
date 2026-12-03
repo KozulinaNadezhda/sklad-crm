@@ -1,10 +1,13 @@
 import { useState, useMemo } from 'react';
-import { Send, AlertCircle, CheckCircle2, Upload } from 'lucide-react';
+import { Send, AlertCircle, CheckCircle2, Upload, Star, HardHat, Info } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatDate } from '../../utils/format';
-import { URGENCY, URGENCY_LABELS, REQUEST_STATUS } from '../../utils/constants';
+import { 
+  URGENCY, URGENCY_LABELS, REQUEST_STATUS, 
+  REQUEST_CATEGORIES, SERVICE_PACKAGES 
+} from '../../utils/constants';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -19,27 +22,38 @@ const URGENCY_VARIANTS = {
   [URGENCY.PLANNED]: 'neutral',
 };
 
+const STATUS_VARIANTS = {
+  [REQUEST_STATUS.NEW]: 'info',
+  [REQUEST_STATUS.IN_PROGRESS]: 'warning',
+  [REQUEST_STATUS.CHECKING]: 'primary',
+  [REQUEST_STATUS.COMPLETED]: 'success',
+};
+
 export default function TenantRequestsPage() {
   const { user } = useAuth();
-  const { contracts, premises, requests, createRequest } = useAppContext();
+  const { contracts, premises, workers, requests, createRequest } = useAppContext();
   const toast = useToast();
 
   const [formData, setFormData] = useState({
     premises_id: '',
+    category: REQUEST_CATEGORIES[0],
     urgency: URGENCY.URGENT,
     title: '',
     description: '',
     photo_url: '',
   });
 
-  // Список помещений текущего арендатора
+  // Список помещений текущего арендатора (с привязкой к договору для пакета)
   const myPremises = useMemo(() => {
     if (!user?.tenant_id) return [];
     const myContracts = contracts.filter(c => c.tenant_id === user.tenant_id && c.status === 'active');
-    return myContracts.map(c => premises.find(p => p.id === c.premises_id)).filter(Boolean);
+    return myContracts.map(c => {
+      const p = premises.find(pr => pr.id === c.premises_id);
+      return p ? { ...p, contract: c } : null;
+    }).filter(Boolean);
   }, [contracts, premises, user]);
 
-  // История заявок (фильтруем по помещениям арендатора)
+  // История заявок
   const myPremisesIds = myPremises.map(p => p.id);
   const myRequests = useMemo(() => {
     return requests
@@ -47,7 +61,7 @@ export default function TenantRequestsPage() {
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [requests, myPremisesIds]);
 
-  // Устанавливаем первое помещение по умолчанию, если его нет
+  // Устанавливаем первое помещение по умолчанию
   if (myPremises.length > 0 && !formData.premises_id) {
     setFormData(prev => ({ ...prev, premises_id: myPremises[0].id }));
   }
@@ -76,6 +90,7 @@ export default function TenantRequestsPage() {
 
     createRequest({
       ...formData,
+      status: 'Новая', // Жестко задаем статус "Новая"
       created_by_name: user?.name || 'Арендатор',
     });
 
@@ -84,12 +99,33 @@ export default function TenantRequestsPage() {
     // Сброс формы
     setFormData({
       premises_id: myPremises[0]?.id || '',
+      category: REQUEST_CATEGORIES[0],
       urgency: URGENCY.URGENT,
       title: '',
       description: '',
       photo_url: '',
     });
   };
+
+  // Логика умной подсказки
+  const selectedPremises = myPremises.find(p => p.id === formData.premises_id);
+  const pkg = selectedPremises ? SERVICE_PACKAGES[selectedPremises.contract.service_package] : null;
+  
+  let hintType = 'neutral';
+  let hintText = 'Услуга не входит в базовую ставку и оценивается индивидуально';
+
+  if (pkg) {
+    if (pkg.id === 'service_360') {
+      hintType = 'success';
+      hintText = 'Входит в ваш пакет обслуживания (без доплаты)';
+    } else if (pkg.id === 'comfort' && ['Ремонт и инженерия', 'Территория и снег'].includes(formData.category)) {
+      hintType = 'success';
+      hintText = 'Входит в ваш пакет обслуживания (без доплаты)';
+    } else if (pkg.id === 'comfort') {
+      hintType = 'neutral';
+      hintText = 'Не входит в пакет «Технический комфорт» (согласовывается дополнительно)';
+    }
+  }
 
   if (myPremises.length === 0) {
     return (
@@ -105,7 +141,7 @@ export default function TenantRequestsPage() {
   }
 
   return (
-    <div className="animate-fade-in pb-10 max-w-5xl mx-auto">
+    <div className="animate-fade-in pb-10 max-w-6xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ваши заявки на обслуживание</h1>
         <p className="text-sm text-slate-500 mt-1">Сообщите о неисправности, и мы отправим бригаду</p>
@@ -129,7 +165,22 @@ export default function TenantRequestsPage() {
               />
 
               <Select
-                label="Уровень срочности"
+                label="Тип услуги"
+                name="category"
+                value={formData.category}
+                onChange={handleChange}
+                options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+              />
+
+              {/* Умная подсказка */}
+              <div className={`p-3 rounded-lg flex items-start gap-2 text-xs border
+                ${hintType === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                {hintType === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Info className="w-4 h-4 shrink-0" />}
+                <span>{hintText}</span>
+              </div>
+
+              <Select
+                label="Срочность"
                 name="urgency"
                 value={formData.urgency}
                 onChange={handleChange}
@@ -137,7 +188,7 @@ export default function TenantRequestsPage() {
               />
 
               <Input
-                label="Тема неисправности"
+                label="Тема"
                 name="title"
                 value={formData.title}
                 onChange={handleChange}
@@ -146,7 +197,7 @@ export default function TenantRequestsPage() {
               />
 
               <Textarea
-                label="Описание проблемы"
+                label="Описание"
                 name="description"
                 value={formData.description}
                 onChange={handleChange}
@@ -156,8 +207,8 @@ export default function TenantRequestsPage() {
               />
 
               <div>
-                <label className="flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-3 text-sm transition-colors cursor-pointer
-                  ${formData.photo_url ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}">
+                <label className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-3 text-sm transition-colors cursor-pointer
+                  ${formData.photo_url ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
                   {formData.photo_url ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
                   {formData.photo_url ? 'Фото прикреплено' : 'Прикрепить фото'}
                   <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
@@ -175,43 +226,66 @@ export default function TenantRequestsPage() {
         <div className="lg:col-span-2">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">История обращений</h2>
           {myRequests.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Дата / Тема</TableHead>
-                  <TableHead>Помещение</TableHead>
-                  <TableHead>Срочность</TableHead>
-                  <TableHead>Статус</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {myRequests.map(req => {
-                  const p = premises.find(pr => pr.id === req.premises_id);
-                  return (
-                    <TableRow key={req.id}>
-                      <TableCell>
-                        <div className="font-semibold text-slate-900">{req.title}</div>
-                        <div className="text-xs text-slate-500">{formatDate(req.created_at)}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm text-slate-700">Бокс {p?.number}</div>
-                        <div className="text-xs text-slate-500">{p?.building}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'}>
-                          {req.urgency}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={req.status === REQUEST_STATUS.COMPLETED ? 'success' : 'warning'}>
-                          {req.status}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-soft">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Заявка</TableHead>
+                    <TableHead>Помещение</TableHead>
+                    <TableHead>Услуга / Срочность</TableHead>
+                    <TableHead>Мастер</TableHead>
+                    <TableHead>Статус</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {myRequests.map(req => {
+                    const p = premises.find(pr => pr.id === req.premises_id);
+                    const worker = workers.find(w => w.id === req.worker_id);
+                    
+                    return (
+                      <TableRow key={req.id}>
+                        <TableCell>
+                          <div className="font-semibold text-slate-900">{req.title}</div>
+                          <div className="text-xs text-slate-500">{formatDate(req.created_at)}</div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm font-medium text-slate-700">Бокс {p?.number}</div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="primary" className="mb-1 text-[10px] px-1.5 py-0">{req.category || '—'}</Badge>
+                          <br/>
+                          <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'}>
+                            {req.urgency}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {worker ? (
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700">
+                              <HardHat className="w-3.5 h-3.5 text-slate-400" /> 
+                              {worker.full_name.split(' ')[0]} {worker.full_name.split(' ')[1]?.[0]}.
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400 italic">Ожидает</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col gap-1 items-start">
+                            <Badge variant={STATUS_VARIANTS[req.status] || 'neutral'}>
+                              {req.status}
+                            </Badge>
+                            {req.status === REQUEST_STATUS.COMPLETED && req.quality_rating && (
+                              <span className="flex items-center gap-0.5 text-xs font-bold text-amber-500">
+                                <Star className="w-3 h-3 fill-amber-500" /> {req.quality_rating}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
           ) : (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-8 text-center text-slate-500">
               У вас пока нет обращений

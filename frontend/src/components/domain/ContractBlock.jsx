@@ -1,9 +1,9 @@
 import { useState, useMemo } from 'react';
-import { FileText, Download, AlertTriangle, ShieldCheck, CheckCircle2, XCircle } from 'lucide-react';
+import { FileText, Download, AlertTriangle, ShieldCheck, CheckCircle2, XCircle, Clock, Package } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDate, toInputDate, toInputDateTime } from '../../utils/format';
-import { CONTRACT_STATUS, COUNTERPARTY_STATUS } from '../../utils/constants';
+import { CONTRACT_STATUS, COUNTERPARTY_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
 import TenantForm from './TenantForm';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -28,8 +28,12 @@ export default function ContractBlock({ premises }) {
   const [contractStatus, setContractStatus] = useState(existingContract?.status || 'draft');
   const [meetingDate, setMeetingDate] = useState(toInputDateTime(existingContract?.meeting_date) || '');
   const [scanName, setScanName] = useState(existingContract?.signed_scan_name || '');
+  
+  // Состояние для пакета услуг
+  const [servicePackage, setServicePackage] = useState(existingContract?.service_package || 'basic');
 
   const selectedTenant = tenants.find(t => t.id === selectedTenantId);
+  const currentPackage = SERVICE_PACKAGES[servicePackage];
 
   const handleSaveAndActivate = () => {
     if (!selectedTenantId || !dateFrom || !dateTo || !rate) {
@@ -47,13 +51,13 @@ export default function ContractBlock({ premises }) {
         date_to: dateTo,
         rate_rub_month: Number(rate),
         status: 'draft',
+        service_package: servicePackage, // Передаем пакет при создании
       });
     }
 
     if (contractStatus === 'signing_scheduled') {
       scheduleMeeting(contractId, meetingDate);
     } else if (contractStatus === 'active') {
-      // ИСПРАВЛЕНО: передаем все нужные ID напрямую
       activateContract(contractId, premises.id, selectedTenantId, dateFrom);
       toast.success('Договор активирован, склад заселен!');
       return;
@@ -76,7 +80,6 @@ export default function ContractBlock({ premises }) {
 
   const handleTerminate = () => {
     if (window.confirm('Вы уверены, что хотите расторгнуть договор и освободить склад?')) {
-      // ИСПРАВЛЕНО: передаем ID напрямую
       terminateContract(existingContract.id, premises.id, existingContract.tenant_id);
       toast.success('Договор расторгнут. Склад свободен.');
     }
@@ -102,6 +105,8 @@ export default function ContractBlock({ premises }) {
 
   if (premises.status === 'Занят' && existingContract) {
     const tenant = tenants.find(t => t.id === existingContract.tenant_id);
+    const activePackage = SERVICE_PACKAGES[existingContract.service_package || 'basic'];
+    
     return (
       <div className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col h-full">
         <div className="p-6 border-b border-slate-100 bg-emerald-50/30 flex items-start justify-between">
@@ -145,6 +150,20 @@ export default function ContractBlock({ premises }) {
                 <FileText className="w-4 h-4" /> {existingContract.signed_scan_name || 'Не загружен'}
               </p>
             </div>
+          </div>
+
+          {/* Блок отображения пакета услуг */}
+          <div className="col-span-2 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
+            <p className="text-xs font-semibold text-indigo-400 uppercase tracking-wider mb-2 flex items-center gap-1">
+              <Package className="w-4 h-4" /> Пакет обслуживания
+            </p>
+            <div className="flex items-center gap-2 mb-1">
+              <Badge variant="primary" className="text-sm px-2.5 py-1">{activePackage.name}</Badge>
+              <span className="text-xs font-medium text-indigo-600 bg-white px-2 py-0.5 rounded border border-indigo-200">
+                SLA: {activePackage.sla}
+              </span>
+            </div>
+            <p className="text-sm text-slate-700 mt-2">{activePackage.description}</p>
           </div>
         </div>
 
@@ -203,6 +222,28 @@ export default function ContractBlock({ premises }) {
             <Input label="Срок действия (по)" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} required />
           </div>
           <Input label="Арендная ставка (руб/мес)" type="number" value={rate} onChange={(e) => setRate(e.target.value)} required />
+
+          {/* Выбор пакета аренды */}
+          <div className="pt-4 border-t border-slate-100">
+            <Select
+              label="Пакет аренды и услуг"
+              value={servicePackage}
+              onChange={(e) => setServicePackage(e.target.value)}
+              options={Object.values(SERVICE_PACKAGES).map(pkg => ({
+                value: pkg.id,
+                label: pkg.name
+              }))}
+            />
+            <div className="mt-3 bg-indigo-50 border border-indigo-100 rounded-lg p-3 text-sm animate-fade-in">
+              <div className="flex items-center justify-between mb-1">
+                <p className="font-semibold text-indigo-900">{currentPackage.name}</p>
+                <span className="text-xs font-medium text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" /> SLA: {currentPackage.sla}
+                </span>
+              </div>
+              <p className="text-indigo-700 text-xs">{currentPackage.description}</p>
+            </div>
+          </div>
 
           <div className="pt-4 border-t border-slate-100 space-y-4">
             <Select

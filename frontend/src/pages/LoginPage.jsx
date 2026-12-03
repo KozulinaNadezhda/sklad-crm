@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, ShieldCheck, UserCircle } from 'lucide-react';
+import { Building2, ShieldCheck, UserCircle, Wrench } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
@@ -13,13 +13,14 @@ export default function LoginPage() {
 
   const handleDemoLogin = (role) => {
     login(role);
-    navigate(role === 'manager' ? '/manager/warehouses' : '/tenant/my-warehouse');
+    if (role === 'manager') navigate('/manager/warehouses');
+    else if (role === 'tenant') navigate('/tenant/my-warehouse');
+    else navigate('/worker/tasks');
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    // Для демо: если ввели что-то, логиним как управляющего по умолчанию
-    handleDemoLogin('manager');
+    handleDemoLogin('manager'); // Для демо
   };
 
   return (
@@ -62,7 +63,6 @@ export default function LoginPage() {
               <div className="flex items-center">
                 <input
                   id="remember-me"
-                  name="remember-me"
                   type="checkbox"
                   className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-slate-300 rounded"
                 />
@@ -93,13 +93,13 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-3">
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => handleDemoLogin('manager')}
                 icon={<ShieldCheck className="w-4 h-4 text-indigo-600" />}
-                className="justify-center"
+                className="justify-center px-2"
               >
                 Управляющий
               </Button>
@@ -108,9 +108,18 @@ export default function LoginPage() {
                 variant="secondary"
                 onClick={() => handleDemoLogin('tenant')}
                 icon={<UserCircle className="w-4 h-4 text-emerald-600" />}
-                className="justify-center"
+                className="justify-center px-2"
               >
                 Арендатор
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleDemoLogin('worker')}
+                icon={<Wrench className="w-4 h-4 text-orange-500" />}
+                className="justify-center px-2"
+              >
+                Рабочий
               </Button>
             </div>
           </div>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { COMPLEX_OPTIONS, URGENCY, URGENCY_LABELS } from '../../utils/constants';
+import { COMPLEX_OPTIONS, URGENCY, URGENCY_LABELS, REQUEST_CATEGORIES } from '../../utils/constants';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
@@ -10,13 +10,15 @@ import Textarea from '../ui/Textarea';
 import Button from '../ui/Button';
 
 export default function CreateRequestModal({ isOpen, onClose }) {
-  const { premises, createRequest } = useAppContext();
+  const { premises, createRequest, workers } = useAppContext();
   const { user } = useAuth();
   const toast = useToast();
 
   const [complex, setComplex] = useState(COMPLEX_OPTIONS[0]);
   const [formData, setFormData] = useState({
     premises_id: '',
+    category: REQUEST_CATEGORIES[0],
+    worker_id: '', // Пустая строка означает "Не назначен"
     title: '',
     description: '',
     urgency: URGENCY.EMERGENCY,
@@ -36,8 +38,13 @@ export default function CreateRequestModal({ isOpen, onClose }) {
       return;
     }
 
+    // Логика: если выбран исполнитель — в работе, иначе — новая
+    const initialStatus = formData.worker_id ? 'В работе' : 'Новая';
+
     createRequest({
       ...formData,
+      worker_id: formData.worker_id || null,
+      status: initialStatus,
       created_by_name: user?.name || 'Управляющий',
       photo_url: formData.photo_url ? 'placeholder' : null,
     });
@@ -47,7 +54,8 @@ export default function CreateRequestModal({ isOpen, onClose }) {
     
     // Сброс формы
     setFormData({
-      premises_id: '', title: '', description: '', urgency: URGENCY.EMERGENCY, photo_url: null
+      premises_id: '', category: REQUEST_CATEGORIES[0], worker_id: '', 
+      title: '', description: '', urgency: URGENCY.EMERGENCY, photo_url: null
     });
   };
 
@@ -60,7 +68,7 @@ export default function CreateRequestModal({ isOpen, onClose }) {
             value={complex}
             onChange={(e) => {
               setComplex(e.target.value);
-              setFormData({ ...formData, premises_id: '' }); // Сброс помещения при смене комплекса
+              setFormData({ ...formData, premises_id: '' });
             }}
             options={COMPLEX_OPTIONS.map(c => ({ value: c, label: c }))}
           />
@@ -71,19 +79,36 @@ export default function CreateRequestModal({ isOpen, onClose }) {
             onChange={handleChange}
             placeholder="Выберите бокс..."
             required
-            options={availablePremises.map(p => ({ 
-              value: p.id, 
-              label: `${p.number} (${p.building})` 
-            }))}
+            options={availablePremises.map(p => ({ value: p.id, label: `${p.number} (${p.building})` }))}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <Select
+            label="Категория услуги"
+            name="category"
+            value={formData.category}
+            onChange={handleChange}
+            options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+          />
+          <Select
+            label="Уровень срочности"
+            name="urgency"
+            value={formData.urgency}
+            onChange={handleChange}
+            options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
           />
         </div>
 
         <Select
-          label="Уровень срочности"
-          name="urgency"
-          value={formData.urgency}
+          label="Назначить исполнителя (опционально)"
+          name="worker_id"
+          value={formData.worker_id}
           onChange={handleChange}
-          options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
+          options={[
+            { value: '', label: '— Не назначен (создать как «Новая») —' },
+            ...workers.map(w => ({ value: w.id, label: `${w.full_name} (${w.specialty})` }))
+          ]}
         />
 
         <Input 

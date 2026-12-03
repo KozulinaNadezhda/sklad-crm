@@ -9,9 +9,7 @@ export const COMPLEXES = [
   'Логопарк «Юг»',
 ];
 
-// Отдельно — список для выбора при создании склада (без "Все комплексы")
 export const COMPLEX_OPTIONS = ['Логопарк «Север»', 'Логопарк «Юг»'];
-
 export const BUILDINGS = ['А', 'Б', 'В'];
 
 // ============================================================================
@@ -40,7 +38,6 @@ export const TEMP_MODES = [
   { value: 'freezer', label: 'Морозильный (-18…-25 °C)' },
 ];
 
-// Удобный поиск короткой подписи по value
 export const TEMP_MODE_LABELS = TEMP_MODES.reduce((acc, item) => {
   acc[item.value] = item.label;
   return acc;
@@ -64,7 +61,7 @@ export const CONTRACT_STATUS_STYLES = {
 };
 
 // ============================================================================
-// СТАТУСЫ КОНТРАГЕНТОВ (надёжность)
+// СТАТУСЫ КОНТРАГЕНТОВ
 // ============================================================================
 export const COUNTERPARTY_STATUS = {
   TRUSTED: 'Благонадежный / Рекомендован',
@@ -84,6 +81,7 @@ export const COUNTERPARTY_STATUS_STYLES = {
 export const REQUEST_STATUS = {
   NEW: 'Новая',
   IN_PROGRESS: 'В работе',
+  CHECKING: 'На проверке',
   COMPLETED: 'Выполнено',
   CANCELLED: 'Отменена',
 };
@@ -91,8 +89,41 @@ export const REQUEST_STATUS = {
 export const REQUEST_STATUS_STYLES = {
   [REQUEST_STATUS.NEW]: 'bg-blue-50 text-blue-700 ring-blue-600/20',
   [REQUEST_STATUS.IN_PROGRESS]: 'bg-orange-50 text-orange-700 ring-orange-600/20',
+  [REQUEST_STATUS.CHECKING]: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
   [REQUEST_STATUS.COMPLETED]: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
   [REQUEST_STATUS.CANCELLED]: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+};
+
+// ============================================================================
+// КАТЕГОРИИ И ПАКЕТЫ УСЛУГ
+// ============================================================================
+export const REQUEST_CATEGORIES = [
+  'Ремонт и инженерия',
+  'Ворота и погрузка',
+  'Клининг',
+  'Территория и снег',
+  'Санобработка',
+];
+
+export const SERVICE_PACKAGES = {
+  basic: {
+    id: 'basic',
+    name: 'Только площадь',
+    description: 'Аренда бокса; клининг, снег и доп. услуги платные',
+    sla: 'до 48 ч',
+  },
+  comfort: {
+    id: 'comfort',
+    name: 'Технический комфорт',
+    description: 'ТО инженерии/ворот, уборка снега у пандуса',
+    sla: 'до 4 ч',
+  },
+  service_360: {
+    id: 'service_360',
+    name: 'Складской сервис 360°',
+    description: 'ТО, снег, клининг, вывоз мусора, санобработка',
+    sla: 'до 2 ч',
+  },
 };
 
 // ============================================================================
@@ -131,9 +162,6 @@ export const METER_TYPE_UNIT = {
   [METER_TYPE.HEATING]: 'Гкал',
 };
 
-// ============================================================================
-// СТАТУСЫ ПОКАЗАНИЙ СЧЁТЧИКОВ
-// ============================================================================
 export const READING_STATUS = {
   PENDING: 'Ожидает проверки',
   ACCEPTED: 'Принято',
@@ -147,17 +175,27 @@ export const READING_STATUS_STYLES = {
 };
 
 // ============================================================================
-// РОЛИ
+// РОЛИ И СОТРУДНИКИ
 // ============================================================================
 export const ROLE = {
   MANAGER: 'manager',
   TENANT: 'tenant',
+  WORKER: 'worker',
 };
 
 export const ROLE_LABEL = {
   [ROLE.MANAGER]: 'Управляющий складом',
   [ROLE.TENANT]: 'Арендатор',
+  [ROLE.WORKER]: 'Рабочий / Исполнитель',
 };
+
+export const WORKER_SPECIALTIES = [
+  'Электрик',
+  'Сантехник',
+  'Клининг',
+  'Техник ворот',
+  'Универсал',
+];
 
 // ============================================================================
 // НАВИГАЦИЯ БОКОВОГО МЕНЮ
@@ -175,7 +213,8 @@ export const TENANT_NAV = [
   { to: '/tenant/requests', label: 'Заявки' },
 ];
 
-// ============================================================================
-// ПАГИНАЦИЯ
-// ============================================================================
+export const WORKER_NAV = [
+  { to: '/worker/tasks', label: 'Мои задачи' },
+];
+
 export const PAGE_SIZE = 10;

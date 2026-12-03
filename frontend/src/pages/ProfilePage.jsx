@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, Key, Building2, MapPin, 
-  RotateCcw, Phone, Mail, Briefcase
+  RotateCcw, Phone, Mail, Briefcase, HardHat, Star, CheckCircle2, Clock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
@@ -11,7 +11,6 @@ import { formatMoney, formatDate } from '../utils/format';
 import { ROLE, ROLE_LABEL, COMPLEX_OPTIONS } from '../utils/constants';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-// ИСПРАВЛЕНО: убрали default import для Card
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import Input from '../components/ui/Input';
@@ -72,11 +71,12 @@ function ChangePasswordModal({ isOpen, onClose }) {
 // --- Основной компонент ---
 export default function ProfilePage() {
   const { user } = useAuth();
-  const { contracts, premises, tenants, resetData } = useAppContext();
+  const { contracts, premises, tenants, workers, getWorkerStats, resetData } = useAppContext();
   const navigate = useNavigate();
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
   const isManager = user?.role === ROLE.MANAGER;
+  const isWorker = user?.role === ROLE.WORKER;
 
   const initials = user?.name
     ?.split(' ')
@@ -86,12 +86,17 @@ export default function ProfilePage() {
     .toUpperCase() || '??';
 
   const tenantData = useMemo(() => {
-    if (isManager || !user?.tenant_id) return null;
+    if (isManager || isWorker || !user?.tenant_id) return null;
     return tenants.find(t => t.id === user.tenant_id);
-  }, [tenants, user, isManager]);
+  }, [tenants, user, isManager, isWorker]);
+
+  const workerData = useMemo(() => {
+    if (!isWorker || !user?.worker_id) return null;
+    return workers.find(w => w.id === user.worker_id);
+  }, [workers, user, isWorker]);
 
   const myContracts = useMemo(() => {
-    if (isManager || !user?.tenant_id) return [];
+    if (isManager || isWorker || !user?.tenant_id) return [];
     return contracts
       .filter(c => c.tenant_id === user.tenant_id && c.status === 'active')
       .map(c => ({
@@ -99,7 +104,7 @@ export default function ProfilePage() {
         premises: premises.find(p => p.id === c.premises_id)
       }))
       .filter(c => c.premises);
-  }, [contracts, premises, user, isManager]);
+  }, [contracts, premises, user, isManager, isWorker]);
 
   const managerStats = useMemo(() => {
     if (!isManager) return null;
@@ -110,8 +115,15 @@ export default function ProfilePage() {
     };
   }, [premises, isManager]);
 
+  const workerStats = useMemo(() => {
+    if (!isWorker || !user?.worker_id) return null;
+    return getWorkerStats(user.worker_id);
+  }, [isWorker, user, getWorkerStats]);
+
   const handleBack = () => {
-    navigate(isManager ? '/manager/warehouses' : '/tenant/my-warehouse');
+    if (isManager) navigate('/manager/warehouses');
+    else if (isWorker) navigate('/worker/tasks');
+    else navigate('/tenant/my-warehouse');
   };
 
   return (
@@ -131,12 +143,17 @@ export default function ProfilePage() {
             </div>
             <h2 className="text-xl font-bold text-slate-900">{user?.name}</h2>
             <div className="mt-2 mb-6 flex justify-center">
-              <Badge variant={isManager ? 'primary' : 'success'}>
+              <Badge variant={isManager ? 'primary' : (isWorker ? 'warning' : 'success')}>
                 {ROLE_LABEL[user?.role]}
               </Badge>
             </div>
             
             <div className="px-6 space-y-3 text-left">
+              {isWorker && workerData && (
+                <div className="flex items-center gap-3 text-sm text-slate-600">
+                  <HardHat className="w-4 h-4 text-slate-400" /> {workerData.specialty}
+                </div>
+              )}
               <div className="flex items-center gap-3 text-sm text-slate-600">
                 <Phone className="w-4 h-4 text-slate-400" /> {user?.phone}
               </div>
@@ -159,7 +176,8 @@ export default function ProfilePage() {
         </div>
 
         <div className="md:col-span-2 space-y-6">
-          {!isManager && (
+          {/* БЛОК АРЕНДАТОРА */}
+          {!isManager && !isWorker && (
             <>
               <Card>
                 <CardHeader title="Данные организации" description="Реквизиты вашей компании" />
@@ -224,6 +242,7 @@ export default function ProfilePage() {
             </>
           )}
 
+          {/* БЛОК УПРАВЛЯЮЩЕГО */}
           {isManager && (
             <>
               <Card>
@@ -281,6 +300,34 @@ export default function ProfilePage() {
                 </CardContent>
               </Card>
             </>
+          )}
+
+          {/* БЛОК РАБОЧЕГО */}
+          {isWorker && (
+            <Card>
+              <CardHeader title="Показатели работы" description="Ваша статистика и рейтинг" />
+              <CardContent>
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="bg-orange-50 p-4 rounded-xl text-center border border-orange-100">
+                    <Clock className="w-6 h-6 text-orange-500 mx-auto mb-1" />
+                    <p className="text-2xl font-bold text-orange-700">{workerStats?.inProgress || 0}</p>
+                    <p className="text-xs text-orange-600 uppercase tracking-wider mt-1">В работе</p>
+                  </div>
+                  <div className="bg-emerald-50 p-4 rounded-xl text-center border border-emerald-100">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
+                    <p className="text-2xl font-bold text-emerald-700">{workerStats?.completed || 0}</p>
+                    <p className="text-xs text-emerald-600 uppercase tracking-wider mt-1">Выполнено</p>
+                  </div>
+                  <div className="bg-amber-50 p-4 rounded-xl text-center border border-amber-100">
+                    <Star className="w-6 h-6 text-amber-500 mx-auto mb-1 fill-amber-500" />
+                    <p className="text-2xl font-bold text-amber-700">
+                      {workerStats?.avgRating > 0 ? workerStats.avgRating.toFixed(1) : '—'}
+                    </p>
+                    <p className="text-xs text-amber-600 uppercase tracking-wider mt-1">Рейтинг</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
         </div>

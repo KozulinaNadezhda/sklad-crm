@@ -19,7 +19,18 @@ const MOCK_USERS = {
     phone: '+7 (999) 123-45-67',
     email: 'ivanov@alfalogistic.ru',
     organization: 'ООО «Альфа-Логистик»',
-    tenant_id: 't1', // Привязка к ID контрагента из mockData
+    tenant_id: 't1',
+  },
+  worker: {
+    id: 'u3',
+    name: 'Петров Алексей Сергеевич',
+    full_name: 'Петров Алексей Сергеевич',
+    role: 'worker',
+    phone: '+7 (900) 111-22-33',
+    email: 'petrov.worker@skladcrm.ru',
+    organization: 'ООО «УК СкладСервис»',
+    worker_id: 'w1',
+    specialty: 'Сантехник',
   },
 };
 
@@ -34,10 +45,10 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
-  const switchRole = () => {
-    if (!user) return;
-    const newRole = user.role === 'manager' ? 'tenant' : 'manager';
-    setUser(MOCK_USERS[newRole]);
+  // Принимает конкретную роль
+  const switchRole = (targetRole) => {
+    if (!targetRole || !MOCK_USERS[targetRole]) return;
+    setUser(MOCK_USERS[targetRole]);
   };
 
   return (

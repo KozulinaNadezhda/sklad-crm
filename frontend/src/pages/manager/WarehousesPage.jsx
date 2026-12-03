@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, RotateCcw, FileText, ExternalLink } from 'lucide-react';
+import { Plus, Search, RotateCcw, FileText, ExternalLink, Download } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { formatArea } from '../../utils/format';
 import { 
   BUILDINGS, TEMP_MODES, TEMP_MODE_LABELS, PAGE_SIZE,
@@ -27,6 +28,7 @@ const STATUS_VARIANTS = {
 
 export default function WarehousesPage() {
   const { premises, activeComplex } = useAppContext();
+  const toast = useToast();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -42,6 +44,10 @@ export default function WarehousesPage() {
     setFilterStatus('');
     setFilterTemp('');
     setPage(1);
+  };
+
+  const handleDownloadPdf = () => {
+    toast.success(`Сводный отчёт по комплексу «${activeComplex}» сформирован за 0.3 сек и готов к скачиванию`);
   };
 
   // Фильтрация
@@ -78,9 +84,14 @@ export default function WarehousesPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Складские помещения</h1>
           <p className="text-sm text-slate-500 mt-1">Реестр объектов, техническая паспортизация и аренда</p>
         </div>
-        <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)}>
-          Добавить склад
-        </Button>
+        <div className="flex gap-2 w-full sm:w-auto">
+          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf} className="flex-1 sm:flex-none">
+            Скачать отчёт (PDF)
+          </Button>
+          <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)} className="flex-1 sm:flex-none">
+            Добавить склад
+          </Button>
+        </div>
       </div>
 
       {/* P&L Сводка */}

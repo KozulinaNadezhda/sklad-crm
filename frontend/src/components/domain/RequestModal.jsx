@@ -1,46 +1,76 @@
 import { useState } from 'react';
-import { CheckCircle2, Wrench, Calendar, User, Phone } from 'lucide-react';
+import { CheckCircle2, Wrench, Calendar, User, Phone, Star, Package, RotateCcw, Image as ImageIcon, UserCheck } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDateTime } from '../../utils/format';
-import { URGENCY, URGENCY_LABELS, REQUEST_STATUS } from '../../utils/constants';
+import { URGENCY, URGENCY_LABELS, REQUEST_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
 import Modal from '../ui/Modal';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import Textarea from '../ui/Textarea';
+import Select from '../ui/Select';
 
 export default function RequestModal({ isOpen, onClose, request, premises, tenant }) {
-  const { updateRequestCost, completeRequest } = useAppContext();
+  const { 
+    updateRequestCost, workers, contracts, 
+    assignWorkerToRequest, managerReviewRequest 
+  } = useAppContext();
   const toast = useToast();
   
-  // Инициализируем стейт прямо из пропсов. 
-  // Родительский компонент использует key={request.id}, поэтому при смене заявки компонент перемонтируется.
+  // Инициализируем стейты напрямую из пропсов (благодаря key={request.id} в родителе)
   const [cost, setCost] = useState(request?.repair_cost || '');
+  const [rating, setRating] = useState(request?.quality_rating || 0);
+  const [managerComment, setManagerComment] = useState(request?.manager_comment || '');
+  const [selectedWorkerId, setSelectedWorkerId] = useState(request?.worker_id || '');
 
   if (!isOpen || !request) return null;
 
-  const handleSaveCost = () => {
-    if (!cost) {
-      toast.error('Введите сумму');
-      return;
+  // Умная подсказка по тарифу
+  const activeContract = contracts.find(c => c.premises_id === premises?.id && c.status === 'active');
+  const currentPackage = activeContract ? SERVICE_PACKAGES[activeContract.service_package] : null;
+
+  const handleSaveCostAndWorker = () => {
+    if (cost) updateRequestCost(request.id, cost);
+    if (selectedWorkerId !== request.worker_id) {
+      assignWorkerToRequest(request.id, selectedWorkerId);
     }
-    updateRequestCost(request.id, cost);
-    toast.success('Стоимость работ сохранена (P&L обновлен)');
+    toast.success('Данные заявки сохранены');
   };
 
-  const handleComplete = () => {
+  const handleApprove = () => {
     if (!cost) {
-      toast.error('Введите итоговую стоимость работ для закрытия заявки');
+      toast.error('Укажите итоговую стоимость работ');
       return;
     }
-    completeRequest(request.id, cost);
-    toast.success('Заявка успешно закрыта');
+    if (rating === 0) {
+      toast.error('Поставьте оценку качества (1-5 звёзд)');
+      return;
+    }
+    managerReviewRequest(request.id, {
+      approved: true,
+      quality_rating: rating,
+      repair_cost: Number(cost),
+      manager_comment: managerComment
+    });
+    toast.success('Работа принята, заявка закрыта!');
+    onClose();
+  };
+
+  const handleReturnToWork = () => {
+    managerReviewRequest(request.id, {
+      approved: false,
+      manager_comment: managerComment
+    });
+    toast.success('Заявка возвращена исполнителю на доработку');
     onClose();
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Заявка ${request.id}`} size="lg">
       <div className="space-y-6">
+        
+        {/* Шапка с бейджами */}
         <div className="flex justify-between items-start">
           <div>
             <h3 className="text-xl font-bold text-slate-900">{request.title}</h3>
@@ -50,18 +80,19 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
             </div>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <Badge variant={request.status === REQUEST_STATUS.COMPLETED ? 'success' : 'warning'}>
+            <Badge variant={request.status === REQUEST_STATUS.COMPLETED ? 'success' : (request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning')}>
               {request.status}
             </Badge>
-            <Badge variant={
-              request.urgency === URGENCY.EMERGENCY ? 'danger' : 
-              request.urgency === URGENCY.URGENT ? 'warning' : 'neutral'
-            }>
-              {URGENCY_LABELS[request.urgency]}
-            </Badge>
+            <div className="flex gap-2">
+              <Badge variant="neutral">{request.category || 'Без категории'}</Badge>
+              <Badge variant={request.urgency === URGENCY.EMERGENCY ? 'danger' : request.urgency === URGENCY.URGENT ? 'warning' : 'neutral'}>
+                {URGENCY_LABELS[request.urgency]}
+              </Badge>
+            </div>
           </div>
         </div>
 
+        {/* Объект и Заявитель */}
         <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
           <div>
             <p className="text-slate-500 mb-0.5">Объект (Помещение)</p>
@@ -77,6 +108,37 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </div>
         </div>
 
+        {/* Умная плашка по пакету услуг */}
+        {currentPackage && (
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
+            <Package className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-blue-900">Пакет клиента: «{currentPackage.name}»</p>
+              <p className="text-xs text-blue-700 mt-0.5">
+                {currentPackage.id === 'basic' 
+                  ? 'Услуга оплачивается арендатором дополнительно. Внесите полную сумму затрат.' 
+                  : 'Услуги по этой категории включены в ставку (для клиента 0 ₽, вносите только ваши затраты на рабочего для P&L).'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Назначение исполнителя */}
+        <div className="bg-white border border-slate-200 p-4 rounded-xl">
+          <label className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2">
+            <UserCheck className="w-4 h-4 text-indigo-500" /> Назначенный исполнитель
+          </label>
+          <Select 
+            value={selectedWorkerId}
+            onChange={(e) => setSelectedWorkerId(e.target.value)}
+            options={[
+              { value: '', label: '— Не назначен —' },
+              ...workers.map(w => ({ value: w.id, label: `${w.full_name} (${w.specialty})` }))
+            ]}
+            disabled={request.status === REQUEST_STATUS.COMPLETED}
+          />
+        </div>
+
         <div>
           <h4 className="text-sm font-semibold text-slate-900 mb-2">Описание проблемы</h4>
           <p className="text-sm text-slate-700 bg-white border border-slate-200 p-3 rounded-lg leading-relaxed whitespace-pre-wrap">
@@ -84,25 +146,45 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </p>
         </div>
 
-        {request.photo_url && (
-          <div>
-            <h4 className="text-sm font-semibold text-slate-900 mb-2">Фото поломки</h4>
-            <div className="w-full h-48 bg-slate-900 rounded-lg border-4 border-slate-700 shadow-inner flex flex-col items-center justify-center relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-slate-800 to-slate-900 opacity-50" />
-              <div className="relative z-10 flex flex-col items-center">
-                <Wrench className="w-8 h-8 text-slate-500 mb-2" />
-                <span className="text-xs text-slate-400">Снимок прикреплен</span>
+        {/* Блок фотографий До / После */}
+        <div className="grid grid-cols-2 gap-4">
+          {request.photo_url && (
+            <div>
+              <h4 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1"><ImageIcon className="w-4 h-4"/> Фото «До»</h4>
+              <div className="w-full h-40 bg-slate-100 rounded-lg flex items-center justify-center border border-slate-200 overflow-hidden">
+                {request.photo_url === 'placeholder' ? (
+                  <span className="text-xs text-slate-400">Снимок прикреплен</span>
+                ) : (
+                  <img src={request.photo_url} alt="До" className="w-full h-full object-cover" />
+                )}
               </div>
             </div>
-          </div>
-        )}
+          )}
+          {(request.result_photo_url || request.worker_comment) && (
+            <div className="col-span-2 md:col-span-1">
+              <h4 className="text-sm font-semibold text-emerald-600 mb-2 flex items-center gap-1"><CheckCircle2 className="w-4 h-4"/> Отчёт исполнителя</h4>
+              <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg space-y-2">
+                <div className="w-full h-32 bg-slate-100 rounded flex items-center justify-center overflow-hidden">
+                  {request.result_photo_url === 'placeholder_after' || request.result_photo_url === 'placeholder' ? (
+                    <span className="text-xs text-slate-400">Фото «После» прикреплено</span>
+                  ) : (
+                    <img src={request.result_photo_url} alt="После" className="w-full h-full object-cover" />
+                  )}
+                </div>
+                <p className="text-xs text-emerald-800 italic">"{request.worker_comment || 'Комментарий не оставлен'}"</p>
+              </div>
+            </div>
+          )}
+        </div>
 
+        {/* Блок стоимости и оценки */}
         <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-5">
           <h4 className="text-sm font-semibold text-indigo-900 mb-3 flex items-center gap-2">
-            <Wrench className="w-4 h-4" /> Работы и стоимость
+            <Wrench className="w-4 h-4" /> Приёмка работ и стоимость
           </h4>
-          <div className="flex items-end gap-4">
-            <div className="flex-1">
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
               <Input 
                 label="Стоимость работ (₽)" 
                 type="number" 
@@ -112,27 +194,70 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
                 disabled={request.status === REQUEST_STATUS.COMPLETED}
               />
             </div>
-            {request.status !== REQUEST_STATUS.COMPLETED && (
-              <Button variant="secondary" onClick={handleSaveCost} className="mb-0.5">
-                Сохранить сумму
-              </Button>
-            )}
+            
+            {/* Оценка звездами */}
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Оценка качества</label>
+              <div className="flex gap-1 items-center h-[38px]">
+                {[1, 2, 3, 4, 5].map(star => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => request.status !== REQUEST_STATUS.COMPLETED && setRating(star)}
+                    className={`transition-colors ${request.status === REQUEST_STATUS.COMPLETED ? 'cursor-default' : 'cursor-pointer hover:scale-110'}`}
+                  >
+                    <Star className={`w-7 h-7 ${star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
+
+          {request.status !== REQUEST_STATUS.COMPLETED && (
+            <div className="mt-4">
+              <Textarea 
+                label="Комментарий к работе (необязательно)"
+                rows={2}
+                value={managerComment}
+                onChange={(e) => setManagerComment(e.target.value)}
+                placeholder="Отзыв о работе исполнителя..."
+              />
+            </div>
+          )}
+
           {request.status === REQUEST_STATUS.COMPLETED && (
-            <p className="text-sm text-emerald-600 mt-2 flex items-center gap-1">
-              <CheckCircle2 className="w-4 h-4" /> Заявка закрыта. Итоговая стоимость: {formatMoney(request.repair_cost)}
-            </p>
+            <div className="mt-4 flex items-center gap-2 text-emerald-700 bg-emerald-100 p-3 rounded-lg">
+              <CheckCircle2 className="w-5 h-5" /> 
+              <span className="font-semibold">Заявка закрыта.</span>
+              Итоговая стоимость: {formatMoney(request.repair_cost)}. Оценка: {request.quality_rating}/5.
+            </div>
           )}
         </div>
 
-        {request.status !== REQUEST_STATUS.COMPLETED && (
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-            <Button variant="ghost" onClick={onClose}>Закрыть окно</Button>
-            <Button variant="success" onClick={handleComplete} icon={<CheckCircle2 className="w-4 h-4" />}>
-              Отметить выполненной
-            </Button>
-          </div>
-        )}
+        {/* Кнопки действий */}
+        <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
+          {request.status === REQUEST_STATUS.CHECKING ? (
+            <>
+              <Button variant="secondary" onClick={onClose}>Отмена</Button>
+              <Button variant="danger" onClick={handleReturnToWork} icon={<RotateCcw className="w-4 h-4" />}>
+                Вернуть в работу
+              </Button>
+              <Button variant="success" onClick={handleApprove} icon={<CheckCircle2 className="w-4 h-4" />}>
+                Принять и оценить
+              </Button>
+            </>
+          ) : request.status === REQUEST_STATUS.COMPLETED ? (
+            <Button variant="secondary" onClick={onClose}>Закрыть окно</Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose}>Отмена</Button>
+              <Button variant="primary" onClick={handleSaveCostAndWorker}>
+                Сохранить стоимость/исполнителя
+              </Button>
+            </>
+          )}
+        </div>
+
       </div>
     </Modal>
   );

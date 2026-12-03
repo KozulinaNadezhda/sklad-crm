@@ -13,11 +13,15 @@ import WarehouseCardPage from './pages/manager/WarehouseCardPage';
 import CounterpartiesPage from './pages/manager/CounterpartiesPage';
 import ManagerMetersPage from './pages/manager/ManagerMetersPage';
 import ManagerRequestsPage from './pages/manager/ManagerRequestsPage';
+import WorkersPage from './pages/manager/WorkersPage';
 
 // Кабинет Арендатора
 import MyWarehousePage from './pages/tenant/MyWarehousePage';
 import TenantMetersPage from './pages/tenant/TenantMetersPage';
 import TenantRequestsPage from './pages/tenant/TenantRequestsPage';
+
+// Кабинет Рабочего
+import WorkerTasksPage from './pages/worker/WorkerTasksPage';
 
 // Умный фолбэк для несуществующих путей
 function FallbackRoute() {
@@ -27,7 +31,11 @@ function FallbackRoute() {
     return <Navigate to="/login" replace />;
   }
   
-  return <Navigate to={user.role === 'manager' ? '/manager/warehouses' : '/tenant/my-warehouse'} replace />;
+  if (user.role === 'manager') return <Navigate to="/manager/warehouses" replace />;
+  if (user.role === 'tenant') return <Navigate to="/tenant/my-warehouse" replace />;
+  if (user.role === 'worker') return <Navigate to="/worker/tasks" replace />;
+  
+  return <Navigate to="/login" replace />;
 }
 
 export default function App() {
@@ -36,7 +44,6 @@ export default function App() {
       <AuthProvider>
         <AppProvider>
           <Routes>
-            {/* Публичные роуты */}
             <Route path="/login" element={<LoginPage />} />
 
             {/* Роуты Управляющего */}
@@ -47,6 +54,7 @@ export default function App() {
                 <Route path="/manager/counterparties" element={<CounterpartiesPage />} />
                 <Route path="/manager/meters" element={<ManagerMetersPage />} />
                 <Route path="/manager/requests" element={<ManagerRequestsPage />} />
+                <Route path="/manager/workers" element={<WorkersPage />} />
               </Route>
             </Route>
 
@@ -59,6 +67,13 @@ export default function App() {
               </Route>
             </Route>
 
+            {/* Роуты Рабочего */}
+            <Route element={<ProtectedRoute allowedRole="worker" />}>
+              <Route element={<AppLayout />}>
+                <Route path="/worker/tasks" element={<WorkerTasksPage />} />
+              </Route>
+            </Route>
+
             {/* Общие роуты (Профиль) */}
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
@@ -66,7 +81,6 @@ export default function App() {
               </Route>
             </Route>
 
-            {/* Корень и фолбэки */}
             <Route path="/" element={<FallbackRoute />} />
             <Route path="*" element={<FallbackRoute />} />
           </Routes>
