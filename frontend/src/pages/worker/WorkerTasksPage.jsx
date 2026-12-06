@@ -11,9 +11,6 @@ import Button from '../../components/ui/Button';
 import Textarea from '../../components/ui/Textarea';
 import Modal from '../../components/ui/Modal';
 
-// ============================================================================
-// КОМПОНЕНТ КАРТОЧКИ ЗАДАЧИ
-// ============================================================================
 function TaskCard({ request, premises, onTake, onSubmit }) {
   const [comment, setComment] = useState('');
   const [photo, setPhoto] = useState('');
@@ -39,21 +36,20 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
   return (
     <>
       <div className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col">
-        {/* Верхние бейджи */}
-        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap gap-2">
+        {/* Верхние бейджи: flex-wrap */}
+        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap gap-1.5 sm:gap-2">
           <Badge variant={
             request.urgency === URGENCY.EMERGENCY ? 'danger' : 
             request.urgency === URGENCY.URGENT ? 'warning' : 'neutral'
-          }>
+          } className="text-[10px] sm:text-xs">
             {URGENCY_LABELS[request.urgency]}
           </Badge>
-          <Badge variant="primary">{request.category}</Badge>
-          <Badge variant={request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning'}>
+          <Badge variant="primary" className="text-[10px] sm:text-xs">{request.category}</Badge>
+          <Badge variant={request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning'} className="text-[10px] sm:text-xs">
             {request.status}
           </Badge>
         </div>
 
-        {/* Тело */}
         <div className="p-4 flex-1 space-y-3">
           <h3 className="font-semibold text-slate-900 leading-tight">{request.title}</h3>
           
@@ -79,7 +75,6 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
             </button>
           )}
 
-          {/* Если На проверке */}
           {request.status === REQUEST_STATUS.CHECKING && (
             <div className="bg-blue-50 border border-blue-200 text-blue-800 p-3 rounded-lg text-sm flex items-start gap-2">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -90,7 +85,6 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
             </div>
           )}
 
-          {/* Если Выполнено (Архив) */}
           {request.status === REQUEST_STATUS.COMPLETED && (
             <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg text-sm space-y-2">
               <div className="flex items-center gap-1 text-amber-500 font-bold">
@@ -107,7 +101,7 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
           )}
         </div>
 
-        {/* Действия */}
+        {/* Действия: flex-col на телефоне */}
         <div className="p-4 border-t border-slate-100 bg-slate-50 space-y-3">
           {request.status === 'Новая' && (
             <Button variant="primary" className="w-full" onClick={() => onTake(request.id)} icon={<Play className="w-4 h-4" />}>
@@ -124,8 +118,8 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
                 onChange={(e) => setComment(e.target.value)}
               />
               
-              <div className="flex gap-2">
-                <label className="flex-1 cursor-pointer">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label className="w-full sm:flex-1 cursor-pointer">
                   <div className={`flex items-center justify-center gap-2 border border-dashed rounded-lg p-2 text-sm transition-colors
                     ${photo ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'}`}>
                     {photo ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
@@ -133,7 +127,7 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
                   </div>
                   <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
                 </label>
-                <Button variant="secondary" onClick={handleTestPhoto} title="Для демо">
+                <Button variant="secondary" onClick={handleTestPhoto} title="Для демо" className="w-full sm:w-auto">
                   Тест
                 </Button>
               </div>
@@ -146,7 +140,6 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
         </div>
       </div>
 
-      {/* Модалка просмотра фото "До" */}
       <Modal isOpen={isPhotoModalOpen} onClose={() => setIsPhotoModalOpen(false)} title="Фото проблемы (До)">
         <div className="w-full h-64 bg-slate-100 rounded-lg flex items-center justify-center overflow-hidden">
           {request.photo_url === 'placeholder' ? (
@@ -163,25 +156,20 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
   );
 }
 
-// ============================================================================
-// ГЛАВНАЯ СТРАНИЦА
-// ============================================================================
 export default function WorkerTasksPage() {
   const { user } = useAuth();
   const { requests, premises, workerTakeRequest, workerSubmitResult, getWorkerStats } = useAppContext();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState('active'); // 'active' | 'archive'
+  const [activeTab, setActiveTab] = useState('active');
 
   const stats = getWorkerStats(user?.worker_id);
 
-  // Считаем все незавершенные задачи для бейджа вкладки
   const activeCount = requests.filter(r => 
     r.worker_id === user?.worker_id && 
     ['Новая', 'В работе', 'На проверке'].includes(r.status)
   ).length;
 
-  // Фильтрация задач для отображения
   const myRequests = useMemo(() => {
     return requests
       .filter(r => r.worker_id === user?.worker_id)
@@ -207,7 +195,6 @@ export default function WorkerTasksPage() {
 
   return (
     <div className="animate-fade-in pb-10 max-w-4xl mx-auto">
-      {/* Приветствие и статистика */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Привет, {user?.name?.split(' ')[1] || user?.name}!
@@ -221,7 +208,6 @@ export default function WorkerTasksPage() {
         </div>
       </div>
 
-      {/* Табы */}
       <div className="flex gap-2 mb-6 bg-slate-200/50 p-1 rounded-xl w-full max-w-sm">
         <button
           onClick={() => setActiveTab('active')}
@@ -241,8 +227,8 @@ export default function WorkerTasksPage() {
         </button>
       </div>
 
-      {/* Сетка карточек */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Сетка карточек: grid-cols-1 lg:grid-cols-2 */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {myRequests.map(req => (
           <TaskCard 
             key={req.id} 

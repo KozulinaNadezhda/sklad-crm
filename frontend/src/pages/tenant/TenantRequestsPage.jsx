@@ -43,7 +43,6 @@ export default function TenantRequestsPage() {
     photo_url: '',
   });
 
-  // Список помещений текущего арендатора (с привязкой к договору для пакета)
   const myPremises = useMemo(() => {
     if (!user?.tenant_id) return [];
     const myContracts = contracts.filter(c => c.tenant_id === user.tenant_id && c.status === 'active');
@@ -53,7 +52,6 @@ export default function TenantRequestsPage() {
     }).filter(Boolean);
   }, [contracts, premises, user]);
 
-  // История заявок
   const myPremisesIds = myPremises.map(p => p.id);
   const myRequests = useMemo(() => {
     return requests
@@ -61,7 +59,6 @@ export default function TenantRequestsPage() {
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [requests, myPremisesIds]);
 
-  // Устанавливаем первое помещение по умолчанию
   if (myPremises.length > 0 && !formData.premises_id) {
     setFormData(prev => ({ ...prev, premises_id: myPremises[0].id }));
   }
@@ -90,13 +87,12 @@ export default function TenantRequestsPage() {
 
     createRequest({
       ...formData,
-      status: 'Новая', // Жестко задаем статус "Новая"
+      status: 'Новая',
       created_by_name: user?.name || 'Арендатор',
     });
 
     toast.success('Заявка успешно отправлена');
     
-    // Сброс формы
     setFormData({
       premises_id: myPremises[0]?.id || '',
       category: REQUEST_CATEGORIES[0],
@@ -107,7 +103,6 @@ export default function TenantRequestsPage() {
     });
   };
 
-  // Логика умной подсказки
   const selectedPremises = myPremises.find(p => p.id === formData.premises_id);
   const pkg = selectedPremises ? SERVICE_PACKAGES[selectedPremises.contract.service_package] : null;
   
@@ -155,22 +150,25 @@ export default function TenantRequestsPage() {
               <Send className="w-5 h-5 text-indigo-500" /> Новая заявка
             </h2>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <Select
-                label="Помещение"
-                name="premises_id"
-                value={formData.premises_id}
-                onChange={handleChange}
-                required
-                options={myPremises.map(p => ({ value: p.id, label: `Бокс ${p.number} (${p.building})` }))}
-              />
+              {/* Адаптивная сетка для селектов */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Select
+                  label="Помещение"
+                  name="premises_id"
+                  value={formData.premises_id}
+                  onChange={handleChange}
+                  required
+                  options={myPremises.map(p => ({ value: p.id, label: `Бокс ${p.number} (${p.building})` }))}
+                />
 
-              <Select
-                label="Тип услуги"
-                name="category"
-                value={formData.category}
-                onChange={handleChange}
-                options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
-              />
+                <Select
+                  label="Тип услуги"
+                  name="category"
+                  value={formData.category}
+                  onChange={handleChange}
+                  options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+                />
+              </div>
 
               {/* Умная подсказка */}
               <div className={`p-3 rounded-lg flex items-start gap-2 text-xs border
@@ -179,22 +177,24 @@ export default function TenantRequestsPage() {
                 <span>{hintText}</span>
               </div>
 
-              <Select
-                label="Срочность"
-                name="urgency"
-                value={formData.urgency}
-                onChange={handleChange}
-                options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Select
+                  label="Срочность"
+                  name="urgency"
+                  value={formData.urgency}
+                  onChange={handleChange}
+                  options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
+                />
 
-              <Input
-                label="Тема"
-                name="title"
-                value={formData.title}
-                onChange={handleChange}
-                placeholder="Например: Течет кран"
-                required
-              />
+                <Input
+                  label="Тема"
+                  name="title"
+                  value={formData.title}
+                  onChange={handleChange}
+                  placeholder="Например: Течет кран"
+                  required
+                />
+              </div>
 
               <Textarea
                 label="Описание"
@@ -215,7 +215,7 @@ export default function TenantRequestsPage() {
                 </label>
               </div>
 
-              <Button type="submit" variant="primary" className="w-full">
+              <Button type="submit" variant="primary" className="w-full sm:w-auto">
                 Отправить заявку
               </Button>
             </form>
@@ -226,66 +226,115 @@ export default function TenantRequestsPage() {
         <div className="lg:col-span-2">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">История обращений</h2>
           {myRequests.length > 0 ? (
-            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-soft">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Заявка</TableHead>
-                    <TableHead>Помещение</TableHead>
-                    <TableHead>Услуга / Срочность</TableHead>
-                    <TableHead>Мастер</TableHead>
-                    <TableHead>Статус</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {myRequests.map(req => {
-                    const p = premises.find(pr => pr.id === req.premises_id);
-                    const worker = workers.find(w => w.id === req.worker_id);
-                    
-                    return (
-                      <TableRow key={req.id}>
-                        <TableCell>
-                          <div className="font-semibold text-slate-900">{req.title}</div>
-                          <div className="text-xs text-slate-500">{formatDate(req.created_at)}</div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="text-sm font-medium text-slate-700">Бокс {p?.number}</div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="primary" className="mb-1 text-[10px] px-1.5 py-0">{req.category || '—'}</Badge>
-                          <br/>
-                          <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'}>
-                            {req.urgency}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {worker ? (
-                            <div className="flex items-center gap-1.5 text-xs text-slate-700">
-                              <HardHat className="w-3.5 h-3.5 text-slate-400" /> 
-                              {worker.full_name.split(' ')[0]} {worker.full_name.split(' ')[1]?.[0]}.
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400 italic">Ожидает</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1 items-start">
-                            <Badge variant={STATUS_VARIANTS[req.status] || 'neutral'}>
-                              {req.status}
+            <>
+              {/* Desktop Table */}
+              <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden bg-white shadow-soft">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Заявка</TableHead>
+                      <TableHead>Помещение</TableHead>
+                      <TableHead>Услуга / Срочность</TableHead>
+                      <TableHead>Мастер</TableHead>
+                      <TableHead>Статус</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {myRequests.map(req => {
+                      const p = premises.find(pr => pr.id === req.premises_id);
+                      const worker = workers.find(w => w.id === req.worker_id);
+                      
+                      return (
+                        <TableRow key={req.id}>
+                          <TableCell>
+                            <div className="font-semibold text-slate-900">{req.title}</div>
+                            <div className="text-xs text-slate-500">{formatDate(req.created_at)}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="text-sm font-medium text-slate-700">Бокс {p?.number}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="primary" className="mb-1 text-[10px] px-1.5 py-0">{req.category || '—'}</Badge>
+                            <br/>
+                            <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'}>
+                              {req.urgency}
                             </Badge>
-                            {req.status === REQUEST_STATUS.COMPLETED && req.quality_rating && (
-                              <span className="flex items-center gap-0.5 text-xs font-bold text-amber-500">
-                                <Star className="w-3 h-3 fill-amber-500" /> {req.quality_rating}
-                              </span>
+                          </TableCell>
+                          <TableCell>
+                            {worker ? (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-700">
+                                <HardHat className="w-3.5 h-3.5 text-slate-400" /> 
+                                {worker.full_name.split(' ')[0]} {worker.full_name.split(' ')[1]?.[0]}.
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400 italic">Ожидает</span>
                             )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col gap-1 items-start">
+                              <Badge variant={STATUS_VARIANTS[req.status] || 'neutral'}>
+                                {req.status}
+                              </Badge>
+                              {req.status === REQUEST_STATUS.COMPLETED && req.quality_rating && (
+                                <span className="flex items-center gap-0.5 text-xs font-bold text-amber-500">
+                                  <Star className="w-3 h-3 fill-amber-500" /> {req.quality_rating}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden flex flex-col gap-3">
+                {myRequests.map(req => {
+                  const p = premises.find(pr => pr.id === req.premises_id);
+                  const worker = workers.find(w => w.id === req.worker_id);
+                  
+                  return (
+                    <div key={req.id} className="bg-white border border-slate-200 p-4 rounded-xl shadow-soft flex flex-col gap-3">
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <h3 className="font-semibold text-slate-900 leading-tight">{req.title}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">{formatDate(req.created_at)}</p>
+                        </div>
+                        <Badge variant={STATUS_VARIANTS[req.status] || 'neutral'} className="text-[10px] shrink-0">
+                          {req.status}
+                        </Badge>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge variant="primary" className="text-[10px] px-1.5 py-0">{req.category || '—'}</Badge>
+                        <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'} className="text-[10px] px-1.5 py-0">{req.urgency}</Badge>
+                      </div>
+
+                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 flex justify-between items-center text-sm">
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">Помещение</span>
+                          <span className="font-medium text-slate-700">Бокс {p?.number}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-400 uppercase block">Мастер</span>
+                          <span className="font-medium text-slate-700 truncate">
+                            {worker ? `${worker.full_name.split(' ')[0]} ${worker.full_name.split(' ')[1]?.[0]}.` : 'Ожидает'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {req.status === REQUEST_STATUS.COMPLETED && req.quality_rating && (
+                        <div className="flex items-center gap-1 text-sm font-bold text-amber-500 mt-1">
+                          Оценка: <Star className="w-4 h-4 fill-amber-500" /> {req.quality_rating} / 5
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-8 text-center text-slate-500">
               У вас пока нет обращений

@@ -24,11 +24,9 @@ export default function WarehouseCardPage() {
 
   const warehouse = premises.find(p => p.id === id);
 
-  // Стейт для редактирования паспорта
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState(null);
 
-  // Стейт для добавления счетчика
   const [isAddingMeter, setIsAddingMeter] = useState(false);
   const [newMeter, setNewMeter] = useState({ type: 'Электричество', serial_number: '' });
 
@@ -43,7 +41,6 @@ export default function WarehouseCardPage() {
     );
   }
 
-  // Счетчики этого помещения
   const warehouseMeters = meters.filter(m => m.premises_id === id);
 
   const handleEditClick = () => {
@@ -82,18 +79,18 @@ export default function WarehouseCardPage() {
     <div className="animate-fade-in pb-10">
       {/* Шапка */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-        <div className="flex items-center gap-4">
-          <Link to="/manager/warehouses">
-            <Button variant="ghost" className="px-2" icon={<ArrowLeft className="w-5 h-5" />} />
+        <div className="flex items-start sm:items-center gap-3 sm:gap-4">
+          <Link to="/manager/warehouses" className="mt-0.5 sm:mt-0 shrink-0">
+            <Button variant="ghost" className="px-2 py-1.5" icon={<ArrowLeft className="w-5 h-5" />} />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               Бокс {warehouse.number} · {warehouse.building}
             </h1>
             <p className="text-sm text-slate-500 mt-1">{warehouse.complex}</p>
           </div>
         </div>
-        <Badge variant={STATUS_VARIANTS[warehouse.status] || 'neutral'} className="text-sm px-3 py-1">
+        <Badge variant={STATUS_VARIANTS[warehouse.status] || 'neutral'} className="text-xs sm:text-sm px-3 py-1 shrink-0">
           {warehouse.status}
         </Badge>
       </div>
@@ -102,8 +99,8 @@ export default function WarehouseCardPage() {
         
         {/* ЛЕВАЯ КОЛОНКА: Темный паспорт */}
         <div className="lg:col-span-2 bg-slate-900 text-white rounded-xl shadow-card overflow-hidden flex flex-col">
-          <div className="p-6 border-b border-slate-800 flex justify-between items-center">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
+          <div className="p-4 sm:p-6 border-b border-slate-800 flex justify-between items-center">
+            <h2 className="text-base sm:text-lg font-semibold flex items-center gap-2">
               <Box className="w-5 h-5 text-indigo-400" /> Технический паспорт
             </h2>
             {!isEditing ? (
@@ -122,12 +119,11 @@ export default function WarehouseCardPage() {
             )}
           </div>
 
-          <div className="p-6 space-y-6 flex-1 text-sm">
-            {/* Характеристики */}
-            <div className="space-y-4">
-              <div className="flex justify-between py-2 border-b border-slate-800/50">
-                <span className="text-slate-400">Адрес</span>
-                <span className="font-medium text-right max-w-[60%]">{warehouse.address}</span>
+          <div className="p-4 sm:p-6 space-y-4 sm:space-y-6 flex-1 text-sm">
+            <div className="space-y-3 sm:space-y-4">
+              <div className="flex justify-between py-2 border-b border-slate-800/50 gap-4">
+                <span className="text-slate-400 shrink-0">Адрес</span>
+                <span className="font-medium text-right">{warehouse.address}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-800/50">
                 <span className="text-slate-400">Площадь</span>
@@ -168,12 +164,11 @@ export default function WarehouseCardPage() {
                     {TEMP_MODES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                 ) : (
-                  <span className="font-medium">{TEMP_MODE_LABELS[warehouse.temp_mode]}</span>
+                  <span className="font-medium text-right">{TEMP_MODE_LABELS[warehouse.temp_mode]}</span>
                 )}
               </div>
             </div>
 
-            {/* Счетчики */}
             <div className="pt-4 border-t border-slate-800">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">

@@ -16,7 +16,6 @@ const METER_ICONS = {
   [METER_TYPE.HEATING]: <Flame className="w-5 h-5 text-orange-500" />,
 };
 
-// Вспомогательный компонент для одного счетчика
 function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
   const [currentValue, setCurrentValue] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -42,7 +41,7 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
       date: new Date().toISOString().split('T')[0],
       previous_value: lastAcceptedValue,
       current_value: Number(currentValue),
-      photo_url: photoUrl || 'placeholder', // Если фото нет, ставим заглушку для демо
+      photo_url: photoUrl || 'placeholder',
     });
 
     setCurrentValue('');
@@ -54,9 +53,10 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-soft flex flex-col gap-4">
-      <div className="flex items-start justify-between">
+      {/* Шапка карточки с flex-wrap */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-slate-50 rounded-lg">
+          <div className="p-2 bg-slate-50 rounded-lg shrink-0">
             {METER_ICONS[meter.type]}
           </div>
           <div>
@@ -65,9 +65,8 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
           </div>
         </div>
         
-        {/* Статус последнего показания */}
         {lastReading && (
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-end gap-1 shrink-0">
             <Badge variant={
               lastReading.status === READING_STATUS.ACCEPTED ? 'success' :
               lastReading.status === READING_STATUS.REJECTED ? 'danger' : 'info'
@@ -86,7 +85,7 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4 items-end bg-slate-50 p-4 rounded-lg">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end bg-slate-50 p-4 rounded-lg">
         <div>
           <span className="block text-xs text-slate-500 mb-1">Предыдущее</span>
           <div className="font-medium text-slate-700 bg-white border border-slate-200 rounded px-3 py-1.5 text-sm">
@@ -105,8 +104,9 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
-        <label className="flex-1 cursor-pointer">
+      {/* Кнопки: flex-col на телефоне */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <label className="w-full sm:flex-1 cursor-pointer">
           <div className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-2.5 text-sm transition-colors
             ${photoUrl ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
             {photoUrl ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
@@ -120,6 +120,7 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
           onClick={handleSubmit} 
           disabled={!currentValue || isSubmitting}
           isLoading={isSubmitting}
+          className="w-full sm:w-auto"
         >
           Отправить
         </Button>
@@ -133,7 +134,6 @@ export default function TenantMetersPage() {
   const { contracts, premises, meters, readings, addReading } = useAppContext();
   const toast = useToast();
 
-  // 1. Находим арендованные помещения
   const myPremisesIds = useMemo(() => {
     if (!user?.tenant_id) return [];
     return contracts
@@ -141,7 +141,6 @@ export default function TenantMetersPage() {
       .map(c => c.premises_id);
   }, [contracts, user]);
 
-  // 2. Группируем счетчики по помещениям
   const groupedMeters = useMemo(() => {
     return myPremisesIds.map(pId => {
       const premisesData = premises.find(p => p.id === pId);
@@ -150,14 +149,11 @@ export default function TenantMetersPage() {
       return {
         premises: premisesData,
         meters: premisesMeters.map(meter => {
-          // Ищем последнее показание для этого счетчика
           const meterReadings = readings
             .filter(r => r.meter_id === meter.id)
             .sort((a, b) => new Date(b.date) - new Date(a.date));
           
           const lastReading = meterReadings[0];
-          
-          // Ищем последнее ПРИНЯТОЕ показание для графы "Предыдущее"
           const lastAccepted = meterReadings.find(r => r.status === READING_STATUS.ACCEPTED);
           const lastAcceptedValue = lastAccepted ? lastAccepted.current_value : 0;
 

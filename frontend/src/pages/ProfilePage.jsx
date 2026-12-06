@@ -15,7 +15,6 @@ import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import Input from '../components/ui/Input';
 
-// --- Модалка смены пароля ---
 function ChangePasswordModal({ isOpen, onClose }) {
   const toast = useToast();
   const [formData, setFormData] = useState({ current: '', newPass: '', confirm: '' });
@@ -38,27 +37,9 @@ function ChangePasswordModal({ isOpen, onClose }) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Смена пароля" size="sm">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Input
-          label="Текущий пароль"
-          type="password"
-          value={formData.current}
-          onChange={(e) => setFormData({ ...formData, current: e.target.value })}
-          required
-        />
-        <Input
-          label="Новый пароль"
-          type="password"
-          value={formData.newPass}
-          onChange={(e) => setFormData({ ...formData, newPass: e.target.value })}
-          required
-        />
-        <Input
-          label="Повторите новый пароль"
-          type="password"
-          value={formData.confirm}
-          onChange={(e) => setFormData({ ...formData, confirm: e.target.value })}
-          required
-        />
+        <Input label="Текущий пароль" type="password" value={formData.current} onChange={(e) => setFormData({ ...formData, current: e.target.value })} required />
+        <Input label="Новый пароль" type="password" value={formData.newPass} onChange={(e) => setFormData({ ...formData, newPass: e.target.value })} required />
+        <Input label="Повторите новый пароль" type="password" value={formData.confirm} onChange={(e) => setFormData({ ...formData, confirm: e.target.value })} required />
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-6">
           <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
           <Button type="submit" variant="primary">Сохранить</Button>
@@ -68,7 +49,6 @@ function ChangePasswordModal({ isOpen, onClose }) {
   );
 }
 
-// --- Основной компонент ---
 export default function ProfilePage() {
   const { user } = useAuth();
   const { contracts, premises, tenants, workers, getWorkerStats, resetData } = useAppContext();
@@ -137,52 +117,56 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-1 space-y-6">
-          <Card className="text-center pt-8 pb-6">
-            <div className="w-24 h-24 rounded-full bg-indigo-100 text-indigo-600 font-bold text-3xl flex items-center justify-center mx-auto mb-4 border-4 border-white shadow-sm">
-              {initials}
+          <Card className="flex flex-col sm:flex-row md:flex-col sm:items-center md:items-stretch text-center sm:text-left md:text-center p-6 gap-4">
+            <div className="flex justify-center sm:justify-start md:justify-center">
+              <div className="w-24 h-24 rounded-full bg-indigo-100 text-indigo-600 font-bold text-3xl flex items-center justify-center border-4 border-white shadow-sm shrink-0">
+                {initials}
+              </div>
             </div>
-            <h2 className="text-xl font-bold text-slate-900">{user?.name}</h2>
-            <div className="mt-2 mb-6 flex justify-center">
-              <Badge variant={isManager ? 'primary' : (isWorker ? 'warning' : 'success')}>
-                {ROLE_LABEL[user?.role]}
-              </Badge>
-            </div>
-            
-            <div className="px-6 space-y-3 text-left">
-              {isWorker && workerData && (
-                <div className="flex items-center gap-3 text-sm text-slate-600">
-                  <HardHat className="w-4 h-4 text-slate-400" /> {workerData.specialty}
+            <div className="flex-1 flex flex-col justify-center">
+              <h2 className="text-xl font-bold text-slate-900">{user?.name}</h2>
+              <div className="mt-2 mb-4 md:mb-6 flex justify-center sm:justify-start md:justify-center">
+                <Badge variant={isManager ? 'primary' : (isWorker ? 'warning' : 'success')}>
+                  {ROLE_LABEL[user?.role]}
+                </Badge>
+              </div>
+              
+              <div className="space-y-3 text-sm text-slate-600">
+                {isWorker && workerData && (
+                  <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3">
+                    <HardHat className="w-4 h-4 text-slate-400" /> {workerData.specialty}
+                  </div>
+                )}
+                <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
+                  <Phone className="w-4 h-4 text-slate-400" /> {user?.phone}
                 </div>
-              )}
-              <div className="flex items-center gap-3 text-sm text-slate-600">
-                <Phone className="w-4 h-4 text-slate-400" /> {user?.phone}
+                <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
+                  <Mail className="w-4 h-4 text-slate-400" /> {user?.email}
+                </div>
               </div>
-              <div className="flex items-center gap-3 text-sm text-slate-600">
-                <Mail className="w-4 h-4 text-slate-400" /> {user?.email}
-              </div>
-            </div>
 
-            <div className="px-6 mt-8">
-              <Button 
-                variant="secondary" 
-                className="w-full" 
-                icon={<Key className="w-4 h-4" />}
-                onClick={() => setIsPasswordModalOpen(true)}
-              >
-                Сменить пароль
-              </Button>
+              <div className="mt-6">
+                <Button 
+                  variant="secondary" 
+                  className="w-full" 
+                  icon={<Key className="w-4 h-4" />}
+                  onClick={() => setIsPasswordModalOpen(true)}
+                >
+                  Сменить пароль
+                </Button>
+              </div>
             </div>
           </Card>
         </div>
 
         <div className="md:col-span-2 space-y-6">
-          {/* БЛОК АРЕНДАТОРА */}
           {!isManager && !isWorker && (
             <>
               <Card>
                 <CardHeader title="Данные организации" description="Реквизиты вашей компании" />
                 <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4 text-sm">
+                  {/* grid-cols-1 sm:grid-cols-2, break-all для email */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <div>
                       <p className="text-slate-500 mb-1">Название</p>
                       <p className="font-semibold text-slate-900">{tenantData?.name || user?.organization}</p>
@@ -199,9 +183,9 @@ export default function ProfilePage() {
                       <p className="text-slate-500 mb-1">КПП</p>
                       <p className="font-medium text-slate-900">{tenantData?.kpp || '—'}</p>
                     </div>
-                    <div className="col-span-2">
+                    <div className="sm:col-span-2">
                       <p className="text-slate-500 mb-1">Юридический адрес</p>
-                      <p className="font-medium text-slate-900 flex items-start gap-2">
+                      <p className="font-medium text-slate-900 flex items-start gap-2 break-words">
                         <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                         {tenantData?.legal_address || '—'}
                       </p>
@@ -242,7 +226,6 @@ export default function ProfilePage() {
             </>
           )}
 
-          {/* БЛОК УПРАВЛЯЮЩЕГО */}
           {isManager && (
             <>
               <Card>
@@ -258,7 +241,7 @@ export default function ProfilePage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                     <div className="bg-slate-50 p-4 rounded-xl text-center border border-slate-100">
                       <p className="text-2xl font-bold text-slate-900">{managerStats?.totalPremises}</p>
                       <p className="text-xs text-slate-500 uppercase tracking-wider mt-1">Всего объектов</p>
@@ -287,14 +270,14 @@ export default function ProfilePage() {
               </Card>
 
               <Card className="border-red-100 bg-red-50/30">
-                <CardContent className="flex items-center justify-between">
+                <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div>
                     <h3 className="text-sm font-semibold text-red-800">Сброс демонстрационных данных</h3>
                     <p className="text-xs text-red-600 mt-1 max-w-sm">
                       Вернет все склады, договоры и заявки в исходное состояние (как после первого запуска).
                     </p>
                   </div>
-                  <Button variant="danger" icon={<RotateCcw className="w-4 h-4" />} onClick={resetData}>
+                  <Button variant="danger" icon={<RotateCcw className="w-4 h-4" />} onClick={resetData} className="w-full sm:w-auto shrink-0">
                     Сбросить
                   </Button>
                 </CardContent>
@@ -302,28 +285,33 @@ export default function ProfilePage() {
             </>
           )}
 
-          {/* БЛОК РАБОЧЕГО */}
           {isWorker && (
             <Card>
               <CardHeader title="Показатели работы" description="Ваша статистика и рейтинг" />
               <CardContent>
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="bg-orange-50 p-4 rounded-xl text-center border border-orange-100">
-                    <Clock className="w-6 h-6 text-orange-500 mx-auto mb-1" />
-                    <p className="text-2xl font-bold text-orange-700">{workerStats?.inProgress || 0}</p>
-                    <p className="text-xs text-orange-600 uppercase tracking-wider mt-1">В работе</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className="bg-orange-50 p-4 rounded-xl text-center border border-orange-100 flex sm:flex-col items-center sm:justify-center gap-3 sm:gap-0">
+                    <Clock className="w-6 h-6 text-orange-500 sm:mx-auto sm:mb-1" />
+                    <div>
+                      <p className="text-2xl font-bold text-orange-700">{workerStats?.inProgress || 0}</p>
+                      <p className="text-xs text-orange-600 uppercase tracking-wider sm:mt-1">В работе</p>
+                    </div>
                   </div>
-                  <div className="bg-emerald-50 p-4 rounded-xl text-center border border-emerald-100">
-                    <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
-                    <p className="text-2xl font-bold text-emerald-700">{workerStats?.completed || 0}</p>
-                    <p className="text-xs text-emerald-600 uppercase tracking-wider mt-1">Выполнено</p>
+                  <div className="bg-emerald-50 p-4 rounded-xl text-center border border-emerald-100 flex sm:flex-col items-center sm:justify-center gap-3 sm:gap-0">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-500 sm:mx-auto sm:mb-1" />
+                    <div>
+                      <p className="text-2xl font-bold text-emerald-700">{workerStats?.completed || 0}</p>
+                      <p className="text-xs text-emerald-600 uppercase tracking-wider sm:mt-1">Выполнено</p>
+                    </div>
                   </div>
-                  <div className="bg-amber-50 p-4 rounded-xl text-center border border-amber-100">
-                    <Star className="w-6 h-6 text-amber-500 mx-auto mb-1 fill-amber-500" />
-                    <p className="text-2xl font-bold text-amber-700">
-                      {workerStats?.avgRating > 0 ? workerStats.avgRating.toFixed(1) : '—'}
-                    </p>
-                    <p className="text-xs text-amber-600 uppercase tracking-wider mt-1">Рейтинг</p>
+                  <div className="bg-amber-50 p-4 rounded-xl text-center border border-amber-100 flex sm:flex-col items-center sm:justify-center gap-3 sm:gap-0">
+                    <Star className="w-6 h-6 text-amber-500 sm:mx-auto sm:mb-1 fill-amber-500" />
+                    <div>
+                      <p className="text-2xl font-bold text-amber-700">
+                        {workerStats?.avgRating > 0 ? workerStats.avgRating.toFixed(1) : '—'}
+                      </p>
+                      <p className="text-xs text-amber-600 uppercase tracking-wider sm:mt-1">Рейтинг</p>
+                    </div>
                   </div>
                 </div>
               </CardContent>

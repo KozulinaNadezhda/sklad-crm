@@ -18,7 +18,6 @@ import Pagination from '../../components/ui/Pagination';
 import EmptyState from '../../components/ui/EmptyState';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/Table';
 
-// Маппинг статусов для Badge
 const STATUS_VARIANTS = {
   [WAREHOUSE_STATUS.FREE]: 'success',
   [WAREHOUSE_STATUS.OCCUPIED]: 'info',
@@ -32,7 +31,6 @@ export default function WarehousesPage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Фильтры
   const [search, setSearch] = useState('');
   const [filterBuilding, setFilterBuilding] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -50,29 +48,17 @@ export default function WarehousesPage() {
     toast.success(`Сводный отчёт по комплексу «${activeComplex}» сформирован за 0.3 сек и готов к скачиванию`);
   };
 
-  // Фильтрация
   const filteredPremises = useMemo(() => {
     return premises.filter((p) => {
-      // Фильтр по комплексу из шапки
       if (activeComplex !== 'Все комплексы' && p.complex !== activeComplex) return false;
-      
-      // Поиск по номеру
       if (search && !p.number.toLowerCase().includes(search.toLowerCase())) return false;
-      
-      // Фильтр по корпусу
       if (filterBuilding && p.building !== filterBuilding) return false;
-      
-      // Фильтр по статусу
       if (filterStatus && p.status !== filterStatus) return false;
-      
-      // Фильтр по темп. режиму
       if (filterTemp && p.temp_mode !== filterTemp) return false;
-
       return true;
     });
   }, [premises, activeComplex, search, filterBuilding, filterStatus, filterTemp]);
 
-  // Пагинация
   const totalPages = Math.ceil(filteredPremises.length / PAGE_SIZE);
   const currentPremises = filteredPremises.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -84,22 +70,21 @@ export default function WarehousesPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Складские помещения</h1>
           <p className="text-sm text-slate-500 mt-1">Реестр объектов, техническая паспортизация и аренда</p>
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
-          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf} className="flex-1 sm:flex-none">
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf} className="w-full sm:w-auto justify-center">
             Скачать отчёт (PDF)
           </Button>
-          <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)} className="flex-1 sm:flex-none">
+          <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)} className="w-full sm:w-auto justify-center">
             Добавить склад
           </Button>
         </div>
       </div>
 
-      {/* P&L Сводка */}
       <PnLSummary />
 
       {/* Фильтры */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 flex flex-wrap gap-3 items-end">
-        <div className="w-full sm:w-64">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
+        <div className="w-full lg:w-64">
           <Input 
             placeholder="Поиск по номеру..." 
             icon={<Search className="w-4 h-4" />}
@@ -108,7 +93,7 @@ export default function WarehousesPage() {
           />
         </div>
         
-        <div className="w-full sm:w-40">
+        <div className="w-full lg:w-40">
           <Select 
             placeholder="Все корпуса"
             value={filterBuilding}
@@ -117,7 +102,7 @@ export default function WarehousesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-44">
+        <div className="w-full lg:w-44">
           <Select 
             placeholder="Все статусы"
             value={filterStatus}
@@ -126,7 +111,7 @@ export default function WarehousesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-48">
+        <div className="w-full lg:w-48">
           <Select 
             placeholder="Все режимы"
             value={filterTemp}
@@ -135,63 +120,118 @@ export default function WarehousesPage() {
           />
         </div>
 
-        <Button variant="ghost" onClick={resetFilters} icon={<RotateCcw className="w-4 h-4" />}>
+        <Button variant="ghost" onClick={resetFilters} icon={<RotateCcw className="w-4 h-4" />} className="w-full lg:w-auto justify-center">
           Сбросить
         </Button>
       </div>
 
-      {/* Таблица */}
+      {/* Таблица и Карточки */}
       {currentPremises.length > 0 ? (
         <div className="flex flex-col gap-4">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Номер</TableHead>
-                <TableHead>Корпус</TableHead>
-                <TableHead>Площадь</TableHead>
-                <TableHead>Темп. режим</TableHead>
-                <TableHead>Статус</TableHead>
-                <TableHead>Договор</TableHead>
-                <TableHead className="text-right">Действия</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {currentPremises.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell className="font-semibold text-slate-900">{p.number}</TableCell>
-                  <TableCell>{p.building}</TableCell>
-                  <TableCell>{formatArea(p.area)}</TableCell>
-                  <TableCell className="text-sm text-slate-500">{TEMP_MODE_LABELS[p.temp_mode] || p.temp_mode}</TableCell>
-                  <TableCell>
-                    <Badge variant={STATUS_VARIANTS[p.status] || 'neutral'}>
-                      {p.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    {p.contract ? (
-                      <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-md transition">
-                        <FileText className="w-4 h-4" /> PDF
+          
+          {/* Desktop Table */}
+          <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Номер</TableHead>
+                  <TableHead>Корпус</TableHead>
+                  <TableHead>Площадь</TableHead>
+                  <TableHead>Темп. режим</TableHead>
+                  <TableHead>Статус</TableHead>
+                  <TableHead>Договор</TableHead>
+                  <TableHead className="text-right">Действия</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {currentPremises.map((p) => (
+                  <TableRow key={p.id}>
+                    <TableCell className="font-semibold text-slate-900">{p.number}</TableCell>
+                    <TableCell>{p.building}</TableCell>
+                    <TableCell>{formatArea(p.area)}</TableCell>
+                    <TableCell className="text-sm text-slate-500">{TEMP_MODE_LABELS[p.temp_mode] || p.temp_mode}</TableCell>
+                    <TableCell>
+                      <Badge variant={STATUS_VARIANTS[p.status] || 'neutral'}>
+                        {p.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {p.contract ? (
+                        <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-md transition">
+                          <FileText className="w-4 h-4" /> PDF
+                        </Link>
+                      ) : (
+                        <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-md transition">
+                          Оформить
+                        </Link>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Link to={`/manager/warehouses/${p.id}`}>
+                        <Button variant="secondary" size="sm" icon={<ExternalLink className="w-3.5 h-3.5" />}>
+                          Открыть
+                        </Button>
                       </Link>
-                    ) : (
-                      <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-md transition">
-                        Оформить
-                      </Link>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Link to={`/manager/warehouses/${p.id}`}>
-                      <Button variant="secondary" size="sm" icon={<ExternalLink className="w-3.5 h-3.5" />}>
-                        Открыть
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Mobile Cards */}
+          <div className="md:hidden flex flex-col gap-3">
+            {currentPremises.map(p => (
+              <div key={p.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-bold text-lg text-slate-900">Бокс {p.number}</h3>
+                    <p className="text-sm text-slate-500">{p.building} · {p.complex}</p>
+                  </div>
+                  <Badge variant={STATUS_VARIANTS[p.status] || 'neutral'}>
+                    {p.status}
+                  </Badge>
+                </div>
+                
+                <div className="grid grid-cols-2 gap-2 text-sm bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                  <div>
+                    <span className="text-slate-400 text-xs block mb-0.5">Площадь</span>
+                    <span className="font-medium text-slate-900">{formatArea(p.area)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 text-xs block mb-0.5">Темп. режим</span>
+                    <span className="font-medium text-slate-900 truncate block" title={TEMP_MODE_LABELS[p.temp_mode]}>
+                      {TEMP_MODE_LABELS[p.temp_mode]}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  {p.contract ? (
+                    <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
+                      <Button variant="secondary" className="w-full justify-center" size="sm" icon={<FileText className="w-4 h-4" />}>
+                        PDF
                       </Button>
                     </Link>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  ) : (
+                    <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
+                      <Button variant="secondary" className="w-full justify-center" size="sm">
+                        Оформить
+                      </Button>
+                    </Link>
+                  )}
+                  <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
+                    <Button variant="primary" className="w-full justify-center" size="sm" icon={<ExternalLink className="w-3.5 h-3.5" />}>
+                      Открыть
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
 
-          <div className="flex flex-col sm:flex-row justify-between items-center bg-white px-4 py-3 border border-slate-200 rounded-xl shadow-soft">
-            <span className="text-sm text-slate-500 mb-2 sm:mb-0">
+          <div className="flex flex-col sm:flex-row justify-between items-center bg-white px-4 py-3 border border-slate-200 rounded-xl shadow-soft gap-3">
+            <span className="text-sm text-slate-500">
               Всего найдено: <span className="font-semibold text-slate-900">{filteredPremises.length}</span> помещений
             </span>
             <Pagination 
@@ -209,7 +249,6 @@ export default function WarehousesPage() {
         />
       )}
 
-      {/* Модалка создания */}
       <WarehouseForm isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} />
     </div>
   );

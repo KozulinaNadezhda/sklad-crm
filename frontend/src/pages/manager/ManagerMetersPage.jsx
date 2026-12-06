@@ -47,7 +47,6 @@ export default function ManagerMetersPage() {
     setPage(1);
   };
 
-  // Обогащаем данные для таблицы
   const enrichedReadings = useMemo(() => {
     return readings.map(r => {
       const meter = meters.find(m => m.id === r.meter_id) || {};
@@ -64,7 +63,6 @@ export default function ManagerMetersPage() {
     }).sort((a, b) => new Date(b.reading.date) - new Date(a.reading.date));
   }, [readings, meters, premises, tenants, activeComplex, search, filterStatus, filterType]);
 
-  // Пагинация
   const totalPages = Math.ceil(enrichedReadings.length / PAGE_SIZE);
   const currentReadings = enrichedReadings.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -88,8 +86,8 @@ export default function ManagerMetersPage() {
         </div>
       </div>
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 flex flex-wrap gap-3 items-end">
-        <div className="w-full sm:w-56">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
+        <div className="w-full lg:w-56">
           <Input 
             placeholder="Поиск по номеру..." 
             icon={<Search className="w-4 h-4" />}
@@ -98,7 +96,7 @@ export default function ManagerMetersPage() {
           />
         </div>
 
-        <div className="w-full sm:w-44">
+        <div className="w-full lg:w-44">
           <Select 
             placeholder="Все статусы"
             value={filterStatus}
@@ -107,7 +105,7 @@ export default function ManagerMetersPage() {
           />
         </div>
 
-        <div className="w-full sm:w-48">
+        <div className="w-full lg:w-48">
           <Select 
             placeholder="Все приборы"
             value={filterType}
@@ -116,110 +114,169 @@ export default function ManagerMetersPage() {
           />
         </div>
 
-        <Button variant="ghost" onClick={resetFilters} icon={<X className="w-4 h-4" />}>
+        <Button variant="ghost" onClick={resetFilters} icon={<X className="w-4 h-4" />} className="w-full lg:w-auto justify-center">
           Сбросить
         </Button>
       </div>
 
       {currentReadings.length > 0 ? (
         <div className="flex flex-col gap-4">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Помещение</TableHead>
-                <TableHead>Арендатор</TableHead>
-                <TableHead>Прибор</TableHead>
-                <TableHead className="text-right">Предыдущее</TableHead>
-                <TableHead className="text-right">Текущее</TableHead>
-                <TableHead className="text-center">Фото</TableHead>
-                <TableHead>Статус</TableHead>
-                <TableHead className="text-right">Действия</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {currentReadings.map(({ reading, meter, premises, tenant }) => {
-                const unit = METER_TYPE_UNIT[meter.type] || '';
-                const diff = Number(reading.current_value) - Number(reading.previous_value);
+          {/* Desktop Table */}
+          <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Помещение</TableHead>
+                  <TableHead>Арендатор</TableHead>
+                  <TableHead>Прибор</TableHead>
+                  <TableHead className="text-right">Предыдущее</TableHead>
+                  <TableHead className="text-right">Текущее</TableHead>
+                  <TableHead className="text-center">Фото</TableHead>
+                  <TableHead>Статус</TableHead>
+                  <TableHead className="text-right">Действия</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {currentReadings.map(({ reading, meter, premises, tenant }) => {
+                  const unit = METER_TYPE_UNIT[meter.type] || '';
+                  const diff = Number(reading.current_value) - Number(reading.previous_value);
 
-                return (
-                  <TableRow key={reading.id}>
-                    <TableCell>
-                      <div className="font-semibold text-slate-900">{premises.number || '—'}</div>
-                      <div className="text-xs text-slate-500">{premises.building}</div>
-                    </TableCell>
-                    <TableCell className="text-sm text-slate-700">{tenant.name || '—'}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {METER_ICONS[meter.type]}
-                        <div>
-                          <div className="font-medium text-slate-900">{meter.type}</div>
-                          <div className="text-xs font-mono text-slate-500">{meter.serial_number}</div>
+                  return (
+                    <TableRow key={reading.id}>
+                      <TableCell>
+                        <div className="font-semibold text-slate-900">{premises.number || '—'}</div>
+                        <div className="text-xs text-slate-500">{premises.building}</div>
+                      </TableCell>
+                      <TableCell className="text-sm text-slate-700">{tenant.name || '—'}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {METER_ICONS[meter.type]}
+                          <div>
+                            <div className="font-medium text-slate-900">{meter.type}</div>
+                            <div className="text-xs font-mono text-slate-500">{meter.serial_number}</div>
+                          </div>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right text-slate-500">
-                      {formatNumber(reading.previous_value)} <span className="text-xs">{unit}</span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="font-medium text-slate-900">
-                        {formatNumber(reading.current_value)} <span className="text-xs text-slate-500">{unit}</span>
-                      </div>
-                      <div className="text-xs text-indigo-600 font-medium">+{formatNumber(diff)}</div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <button 
-                        onClick={() => setSelectedReading({ reading, meter, premises, tenant })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100 transition"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> Фото
-                      </button>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
-                        <Badge variant={STATUS_VARIANTS[reading.status] || 'neutral'}>
-                          {reading.status}
-                        </Badge>
-                        {reading.status === READING_STATUS.REJECTED && reading.rejection_reason && (
-                          <span className="text-[10px] text-red-500 max-w-[120px] leading-tight" title={reading.rejection_reason}>
-                            {reading.rejection_reason}
+                      </TableCell>
+                      <TableCell className="text-right text-slate-500">
+                        {formatNumber(reading.previous_value)} <span className="text-xs">{unit}</span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="font-medium text-slate-900">
+                          {formatNumber(reading.current_value)} <span className="text-xs text-slate-500">{unit}</span>
+                        </div>
+                        <div className="text-xs text-indigo-600 font-medium">+{formatNumber(diff)}</div>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <button 
+                          onClick={() => setSelectedReading({ reading, meter, premises, tenant })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100 transition"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Фото
+                        </button>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant={STATUS_VARIANTS[reading.status] || 'neutral'}>
+                            {reading.status}
+                          </Badge>
+                          {reading.status === READING_STATUS.REJECTED && reading.rejection_reason && (
+                            <span className="text-[10px] text-red-500 max-w-[120px] leading-tight" title={reading.rejection_reason}>
+                              {reading.rejection_reason}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {reading.status === READING_STATUS.PENDING ? (
+                          <div className="flex justify-end gap-2">
+                            <Button variant="success" size="sm" onClick={() => handleAccept(reading.id)} title="Принять">
+                              <Check className="w-4 h-4" />
+                            </Button>
+                            <Button variant="danger" size="sm" onClick={() => handleRejectClick(reading)} title="Отклонить">
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400 font-medium">
+                            {reading.status === READING_STATUS.ACCEPTED ? 'Подтверждено' : 'Отклонено'}
                           </span>
                         )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {reading.status === READING_STATUS.PENDING ? (
-                        <div className="flex justify-end gap-2">
-                          <Button 
-                            variant="success" 
-                            size="sm" 
-                            onClick={() => handleAccept(reading.id)}
-                            title="Принять"
-                          >
-                            <Check className="w-4 h-4" />
-                          </Button>
-                          <Button 
-                            variant="danger" 
-                            size="sm" 
-                            onClick={() => handleRejectClick(reading)}
-                            title="Отклонить"
-                          >
-                            <X className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400 font-medium">
-                          {reading.status === READING_STATUS.ACCEPTED ? 'Подтверждено' : 'Отклонено'}
-                        </span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
 
-          <div className="flex flex-col sm:flex-row justify-between items-center bg-white px-4 py-3 border border-slate-200 rounded-xl shadow-soft">
-            <span className="text-sm text-slate-500 mb-2 sm:mb-0">
+          {/* Mobile Cards */}
+          <div className="md:hidden flex flex-col gap-3">
+            {currentReadings.map(({ reading, meter, premises, tenant }) => {
+              const unit = METER_TYPE_UNIT[meter.type] || '';
+              const diff = Number(reading.current_value) - Number(reading.previous_value);
+              return (
+                <div key={reading.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h3 className="font-semibold text-slate-900 leading-tight">Бокс {premises.number || '—'} ({premises.building})</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">{tenant.name || 'Неизвестно'}</p>
+                    </div>
+                    <Badge variant={STATUS_VARIANTS[reading.status] || 'neutral'} className="text-[10px]">
+                      {reading.status}
+                    </Badge>
+                  </div>
+                  
+                  <div className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                    {METER_ICONS[meter.type]}
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{meter.type}</p>
+                      <p className="text-xs text-slate-500 font-mono">№ {meter.serial_number}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 p-2 rounded-lg">
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase block">Пред.</span>
+                      <span className="font-medium text-slate-600">{formatNumber(reading.previous_value)} <span className="text-[10px]">{unit}</span></span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase block">Текущее</span>
+                      <span className="font-bold text-indigo-600">{formatNumber(reading.current_value)} <span className="text-[10px]">{unit}</span></span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase block">Расход</span>
+                      <span className="font-medium text-emerald-600">+{formatNumber(diff)}</span>
+                    </div>
+                  </div>
+
+                  {reading.status === READING_STATUS.REJECTED && reading.rejection_reason && (
+                    <div className="text-xs text-red-600 bg-red-50 p-2 rounded-lg border border-red-100">
+                      <span className="font-semibold">Причина: </span>{reading.rejection_reason}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-1 mt-auto">
+                    <Button variant="secondary" size="sm" className="flex-1 justify-center" onClick={() => setSelectedReading({ reading, meter, premises, tenant })}>
+                      <Eye className="w-4 h-4 mr-1" /> Фото
+                    </Button>
+                    {reading.status === READING_STATUS.PENDING && (
+                      <>
+                        <Button variant="success" size="sm" className="flex-1 justify-center" onClick={() => handleAccept(reading.id)}>
+                          <Check className="w-4 h-4 mr-1" /> Принять
+                        </Button>
+                        <Button variant="danger" size="sm" className="flex-1 justify-center" onClick={() => handleRejectClick(reading)}>
+                          <X className="w-4 h-4 mr-1" /> Отклонить
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row justify-between items-center bg-white px-4 py-3 border border-slate-200 rounded-xl shadow-soft gap-3">
+            <span className="text-sm text-slate-500">
               Всего найдено: <span className="font-semibold text-slate-900">{enrichedReadings.length}</span> показаний
             </span>
             <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />

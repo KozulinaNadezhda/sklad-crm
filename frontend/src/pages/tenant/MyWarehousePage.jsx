@@ -3,7 +3,6 @@ import { Building2, MapPin, Download, Calendar, CheckCircle2, Package } from 'lu
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-// ИСПРАВЛЕНО: Убраны неиспользуемые formatArea и TEMP_MODE_LABELS
 import { formatMoney, formatDate, formatDateTime } from '../../utils/format';
 import { CONTRACT_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
 import Badge from '../../components/ui/Badge';
@@ -16,7 +15,6 @@ const STATUS_VARIANTS = {
   active: 'success',
 };
 
-// Детализация пакетов для красивого вывода
 const PACKAGE_FEATURES = {
   basic: ['Аренда площади', 'Доступ к инфраструктуре', 'SLA на аварийные выезды: до 48 ч'],
   comfort: ['Аренда площади', 'ТО инженерии и ворот', 'Уборка снега у пандуса', 'SLA: до 4 ч'],
@@ -28,7 +26,6 @@ export default function MyWarehousePage() {
   const { contracts, premises } = useAppContext();
   const toast = useToast();
 
-  // Получаем только договоры текущего арендатора
   const myContracts = useMemo(() => {
     if (!user?.tenant_id) return [];
     
@@ -72,13 +69,13 @@ export default function MyWarehousePage() {
 
           return (
             <div key={contract.id} className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col h-full">
-              {/* Шапка карточки */}
-              <div className="p-5 border-b border-slate-100 flex justify-between items-start bg-slate-50/50">
+              {/* Шапка карточки: перенос на мобильных */}
+              <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-slate-50/50">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Бокс {premises.number}</h2>
                   <p className="text-sm text-slate-500">{premises.building}, {premises.complex}</p>
                 </div>
-                <Badge variant={STATUS_VARIANTS[contract.status] || 'neutral'}>
+                <Badge variant={STATUS_VARIANTS[contract.status] || 'neutral'} className="w-fit">
                   {CONTRACT_STATUS[contract.status.toUpperCase()]}
                 </Badge>
               </div>
@@ -101,13 +98,13 @@ export default function MyWarehousePage() {
                   <span>{premises.address}</span>
                 </div>
 
-                {/* Блок Пакета Обслуживания */}
+                {/* Блок Пакета Обслуживания с сеткой 1/2 колонки */}
                 <div className="bg-indigo-50/60 p-3 rounded-lg border border-indigo-100">
                   <p className="text-xs font-semibold text-indigo-900 mb-2 flex items-center gap-1.5">
                     <Package className="w-4 h-4 text-indigo-600" /> 
                     Пакет: «{currentPackage.name}»
                   </p>
-                  <ul className="space-y-1.5">
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {features.map((feature, idx) => (
                       <li key={idx} className="flex items-start gap-1.5 text-xs text-indigo-800">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" /> 
@@ -136,7 +133,7 @@ export default function MyWarehousePage() {
 
               {/* Кнопка PDF */}
               <div className="p-5 border-t border-slate-100 bg-slate-50">
-                <Button variant="secondary" className="w-full" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf}>
+                <Button variant="secondary" className="w-full sm:w-auto" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf}>
                   Скачать договор (PDF)
                 </Button>
               </div>
