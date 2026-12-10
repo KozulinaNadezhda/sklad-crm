@@ -1,10 +1,11 @@
 import { Gauge, CheckCircle, XCircle } from 'lucide-react';
 import { formatNumber, formatDate } from '../../utils/format';
 import { METER_TYPE_UNIT, READING_STATUS } from '../../utils/constants';
+import ProtectedImage from '../ui/ProtectedImage';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 
-export default function MeterPhotoModal({ isOpen, onClose, data, onAccept, onReject }) {
+export default function MeterPhotoModal({ isOpen, onClose, data, onAccept, onReject, isSubmitting }) {
   if (!isOpen || !data) return null;
 
   const { reading, meter, premises, tenant } = data;
@@ -15,7 +16,7 @@ export default function MeterPhotoModal({ isOpen, onClose, data, onAccept, onRej
   const renderPhoto = () => {
     if (reading.photo_url && reading.photo_url !== 'placeholder') {
       return (
-        <img 
+        <ProtectedImage 
           src={reading.photo_url} 
           alt="Фото счетчика" 
           className="w-full h-56 object-cover rounded-lg border border-slate-200"
@@ -97,6 +98,7 @@ export default function MeterPhotoModal({ isOpen, onClose, data, onAccept, onRej
               className="flex-1" 
               icon={<XCircle className="w-4 h-4" />}
               onClick={() => onReject(reading)}
+              disabled={isSubmitting}
             >
               Отклонить
             </Button>
@@ -105,6 +107,7 @@ export default function MeterPhotoModal({ isOpen, onClose, data, onAccept, onRej
               className="flex-1" 
               icon={<CheckCircle className="w-4 h-4" />}
               onClick={() => onAccept(reading.id)}
+              isLoading={isSubmitting}
             >
               Принять показания
             </Button>

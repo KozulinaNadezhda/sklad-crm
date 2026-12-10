@@ -10,33 +10,40 @@ import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Textarea from '../../components/ui/Textarea';
 import Modal from '../../components/ui/Modal';
+import ProtectedImage from '../../components/ui/ProtectedImage';
 
 function TaskCard({ request, premises, onTake, onSubmit }) {
   const [comment, setComment] = useState('');
-  const [photo, setPhoto] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const toast = useToast();
 
   const handleFile = (e) => {
     const file = e.target.files[0];
-    if (file) setPhoto(URL.createObjectURL(file));
+    if (file) setPhotoFile(file);
   };
 
-  const handleTestPhoto = () => {
-    setPhoto('placeholder_after');
-  };
-
-  const handleSubmit = () => {
-    if (!photo) {
-      alert('Пожалуйста, прикрепите фото результата');
+  const handleSubmit = async () => {
+    if (!photoFile) {
+      toast.error('Пожалуйста, прикрепите фото результата');
       return;
     }
-    onSubmit(request.id, { result_photo_url: photo, worker_comment: comment });
+    
+    setIsSubmitting(true);
+    try {
+      await onSubmit(request.id, { result_photo_url: photoFile, worker_comment: comment });
+      toast.success('Результат отправлен на проверку управляющему');
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <>
       <div className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col">
-        {/* Верхние бейджи: flex-wrap */}
         <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap gap-1.5 sm:gap-2">
           <Badge variant={
             request.urgency === URGENCY.EMERGENCY ? 'danger' : 
@@ -101,7 +108,6 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
           )}
         </div>
 
-        {/* Действия: flex-col на телефоне */}
         <div className="p-4 border-t border-slate-100 bg-slate-50 space-y-3">
           {request.status === 'Новая' && (
             <Button variant="primary" className="w-full" onClick={() => onTake(request.id)} icon={<Play className="w-4 h-4" />}>
@@ -121,18 +127,15 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
               <div className="flex flex-col sm:flex-row gap-2">
                 <label className="w-full sm:flex-1 cursor-pointer">
                   <div className={`flex items-center justify-center gap-2 border border-dashed rounded-lg p-2 text-sm transition-colors
-                    ${photo ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'}`}>
-                    {photo ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-                    {photo ? 'Фото есть' : 'Загрузить фото'}
+                    ${photoFile ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'}`}>
+                    {photoFile ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                    {photoFile ? 'Фото есть' : 'Загрузить фото'}
                   </div>
                   <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
                 </label>
-                <Button variant="secondary" onClick={handleTestPhoto} title="Для демо" className="w-full sm:w-auto">
-                  Тест
-                </Button>
               </div>
 
-              <Button variant="success" className="w-full" onClick={handleSubmit}>
+              <Button variant="success" className="w-full" onClick={handleSubmit} isLoading={isSubmitting}>
                 ✓ Отправить на проверку
               </Button>
             </>
@@ -141,16 +144,11 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
       </div>
 
       <Modal isOpen={isPhotoModalOpen} onClose={() => setIsPhotoModalOpen(false)} title="Фото проблемы (До)">
-        <div className="w-full h-64 bg-slate-100 rounded-lg flex items-center justify-center overflow-hidden">
-          {request.photo_url === 'placeholder' ? (
-            <div className="flex flex-col items-center text-slate-400">
-              <ImageIcon className="w-12 h-12 mb-2" />
-              <span>Демонстрационное фото</span>
-            </div>
-          ) : (
-            <img src={request.photo_url} alt="Фото проблемы" className="w-full h-full object-cover" />
-          )}
-        </div>
+        <ProtectedImage 
+          src={request.photo_url} 
+          alt="Фото проблемы" 
+          className="w-full h-64 object-contain rounded-lg" 
+        />
       </Modal>
     </>
   );
@@ -162,17 +160,11 @@ export default function WorkerTasksPage() {
   const toast = useToast();
 
   const [activeTab, setActiveTab] = useState('active');
-
   const stats = getWorkerStats(user?.worker_id);
-
-  const activeCount = requests.filter(r => 
-    r.worker_id === user?.worker_id && 
-    ['Новая', 'В работе', 'На проверке'].includes(r.status)
-  ).length;
 
   const myRequests = useMemo(() => {
     return requests
-      .filter(r => r.worker_id === user?.worker_id)
+      .filter(r => String(r.worker_id) === String(user?.worker_id))
       .filter(r => {
         if (activeTab === 'active') {
           return ['Новая', 'В работе', 'На проверке'].includes(r.status);
@@ -183,14 +175,17 @@ export default function WorkerTasksPage() {
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [requests, user, activeTab]);
 
-  const handleTake = (id) => {
-    workerTakeRequest(id, user.worker_id);
-    toast.success('Задача взята в работу');
+  const handleTake = async (id) => {
+    try {
+      await workerTakeRequest(id, user.worker_id);
+      toast.success('Задача взята в работу');
+    } catch {
+      // Ошибка в контексте
+    }
   };
 
-  const handleSubmit = (id, data) => {
-    workerSubmitResult(id, data);
-    toast.success('Результат отправлен на проверку управляющему');
+  const handleSubmit = async (id, data) => {
+    await workerSubmitResult(id, data);
   };
 
   return (
@@ -215,7 +210,7 @@ export default function WorkerTasksPage() {
             activeTab === 'active' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          Активные ({activeCount})
+          Активные
         </button>
         <button
           onClick={() => setActiveTab('archive')}
@@ -223,17 +218,16 @@ export default function WorkerTasksPage() {
             activeTab === 'archive' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          Архив ({stats.completed})
+          Архив
         </button>
       </div>
 
-      {/* Сетка карточек: grid-cols-1 lg:grid-cols-2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {myRequests.map(req => (
           <TaskCard 
             key={req.id} 
             request={req} 
-            premises={premises.find(p => p.id === req.premises_id)} 
+            premises={premises.find(p => String(p.id) === String(req.premises_id))} 
             onTake={handleTake}
             onSubmit={handleSubmit}
           />

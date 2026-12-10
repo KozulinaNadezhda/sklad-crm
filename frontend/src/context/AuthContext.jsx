@@ -1,12 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
+import { api, checkBackendHealth, getToken, setToken, clearToken } from '../api/client';
 
 const AuthContext = createContext(null);
 
 const MOCK_USERS = {
   manager: {
     id: 'u1',
-    name: 'Петров Петр Петрович',
+    name: 'Петров Пётр Петрович',
     role: 'manager',
     phone: '+7 (999) 111-22-33',
     email: 'manager@skladcrm.ru',
@@ -14,10 +15,10 @@ const MOCK_USERS = {
   },
   tenant: {
     id: 'u2',
-    name: 'Иванов Иван Иванович',
+    name: 'Волкова Мария Александровна',
     role: 'tenant',
     phone: '+7 (999) 123-45-67',
-    email: 'ivanov@alfalogistic.ru',
+    email: 'volkova@alfalogistic.ru',
     organization: 'ООО «Альфа-Логистик»',
     tenant_id: 't1',
   },
@@ -36,23 +37,86 @@ const MOCK_USERS = {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const login = (role) => {
-    setUser(MOCK_USERS[role]);
+  useEffect(() => {
+    async function initAuth() {
+      const isOnline = await checkBackendHealth();
+      setIsDemoMode(!isOnline);
+      
+      if (isOnline) {
+        const token = getToken();
+        if (token) {
+          try {
+            const userData = await api.get('/api/auth/me');
+            setUser(userData);
+          } catch {
+            clearToken();
+          }
+        }
+      }
+      setIsLoading(false);
+    }
+    initAuth();
+  }, []);
+
+  const login = async (username, password) => {
+    if (isDemoMode) {
+      const role = username.includes('manager') ? 'manager' : username.includes('worker') ? 'worker' : 'tenant';
+      setUser(MOCK_USERS[role]);
+      return true;
+    }
+
+    try {
+      const data = await api.post('/api/auth/login', { username, password });
+      setToken(data.access_token);
+      setUser(data.user);
+      return true;
+    } catch (error) {
+      throw new Error(error.message || 'Неверный логин или пароль', { cause: error });
+    }
   };
 
   const logout = () => {
     setUser(null);
+    clearToken();
   };
 
-  // Принимает конкретную роль
-  const switchRole = (targetRole) => {
-    if (!targetRole || !MOCK_USERS[targetRole]) return;
-    setUser(MOCK_USERS[targetRole]);
+  const switchRole = async (targetRole) => {
+    if (user?.role === targetRole) return;
+
+    if (isDemoMode) {
+      setUser(MOCK_USERS[targetRole]);
+      return;
+    }
+
+    let username, password;
+    if (targetRole === 'manager') { username = 'manager'; password = 'manager123'; }
+    else if (targetRole === 'worker') { username = 'worker'; password = 'worker123'; }
+    else { username = 'tenant'; password = 'tenant123'; }
+
+    try {
+      const data = await api.post('/api/auth/login', { username, password });
+      setToken(data.access_token);
+      setUser(data.user);
+    } catch (error) {
+      if (targetRole === 'tenant') {
+        try {
+          const dataFallback = await api.post('/api/auth/login', { username: 'tenant3', password: 'tenant123' });
+          setToken(dataFallback.access_token);
+          setUser(dataFallback.user);
+          return;
+        } catch (fallbackError) {
+          throw new Error('Не удалось войти под ролью Арендатор', { cause: fallbackError });
+        }
+      }
+      throw new Error('Не удалось сменить роль', { cause: error });
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, switchRole }}>
+    <AuthContext.Provider value={{ user, login, logout, switchRole, isDemoMode, isLoading }}>
       {children}
     </AuthContext.Provider>
   );

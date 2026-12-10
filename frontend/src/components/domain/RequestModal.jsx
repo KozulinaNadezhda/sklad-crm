@@ -4,6 +4,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDateTime } from '../../utils/format';
 import { URGENCY, URGENCY_LABELS, REQUEST_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
+import ProtectedImage from '../ui/ProtectedImage';
 import Modal from '../ui/Modal';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -14,7 +15,7 @@ import Select from '../ui/Select';
 export default function RequestModal({ isOpen, onClose, request, premises, tenant }) {
   const { 
     updateRequestCost, workers, contracts, 
-    assignWorkerToRequest, managerReviewRequest 
+    assignWorkerToRequest, managerReviewRequest, completeRequest
   } = useAppContext();
   const toast = useToast();
   
@@ -22,21 +23,49 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
   const [rating, setRating] = useState(request?.quality_rating || 0);
   const [managerComment, setManagerComment] = useState(request?.manager_comment || '');
   const [selectedWorkerId, setSelectedWorkerId] = useState(request?.worker_id || '');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen || !request) return null;
 
-  const activeContract = contracts.find(c => c.premises_id === premises?.id && c.status === 'active');
+  const activeContract = contracts.find(c => String(c.premises_id) === String(premises?.id) && c.status === 'active');
   const currentPackage = activeContract ? SERVICE_PACKAGES[activeContract.service_package] : null;
 
-  const handleSaveCostAndWorker = () => {
-    if (cost) updateRequestCost(request.id, cost);
-    if (selectedWorkerId !== request.worker_id) {
-      assignWorkerToRequest(request.id, selectedWorkerId);
+  const activeWorkers = workers.filter(w => w.is_active !== false);
+
+  const handleSaveCostAndWorker = async () => {
+    setIsSubmitting(true);
+    try {
+      if (cost) await updateRequestCost(request.id, cost);
+      if (selectedWorkerId !== request.worker_id) {
+        await assignWorkerToRequest(request.id, selectedWorkerId);
+      }
+      toast.success('Данные заявки сохранены');
+      onClose();
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
     }
-    toast.success('Данные заявки сохранены');
   };
 
-  const handleApprove = () => {
+  const handleCompleteDirect = async () => {
+    if (!cost) {
+      toast.error('Укажите итоговую стоимость работ');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await completeRequest(request.id, cost);
+      toast.success('Заявка закрыта');
+      onClose();
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleApprove = async () => {
     if (!cost) {
       toast.error('Укажите итоговую стоимость работ');
       return;
@@ -45,30 +74,43 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
       toast.error('Поставьте оценку качества (1-5 звёзд)');
       return;
     }
-    managerReviewRequest(request.id, {
-      approved: true,
-      quality_rating: rating,
-      repair_cost: Number(cost),
-      manager_comment: managerComment
-    });
-    toast.success('Работа принята, заявка закрыта!');
-    onClose();
+    setIsSubmitting(true);
+    try {
+      await managerReviewRequest(request.id, {
+        approved: true,
+        quality_rating: rating,
+        repair_cost: Number(cost),
+        manager_comment: managerComment
+      });
+      toast.success('Работа принята, заявка закрыта!');
+      onClose();
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleReturnToWork = () => {
-    managerReviewRequest(request.id, {
-      approved: false,
-      manager_comment: managerComment
-    });
-    toast.success('Заявка возвращена исполнителю на доработку');
-    onClose();
+  const handleReturnToWork = async () => {
+    setIsSubmitting(true);
+    try {
+      await managerReviewRequest(request.id, {
+        approved: false,
+        manager_comment: managerComment
+      });
+      toast.success('Заявка возвращена исполнителю на доработку');
+      onClose();
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Заявка ${request.id}`} size="lg">
       <div className="space-y-6">
         
-        {/* Шапка с бейджами */}
         <div className="flex flex-col gap-2">
           <div>
             <h3 className="text-xl font-bold text-slate-900 leading-tight">{request.title}</h3>
@@ -88,7 +130,6 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </div>
         </div>
 
-        {/* Объект и Заявитель */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
           <div>
             <p className="text-slate-500 mb-0.5">Объект (Помещение)</p>
@@ -104,7 +145,6 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </div>
         </div>
 
-        {/* Умная плашка по пакету услуг */}
         {currentPackage && (
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
             <Package className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
@@ -119,7 +159,6 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </div>
         )}
 
-        {/* Назначение исполнителя */}
         <div className="bg-white border border-slate-200 p-4 rounded-xl">
           <label className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-indigo-500" /> Назначенный исполнитель
@@ -129,9 +168,9 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
             onChange={(e) => setSelectedWorkerId(e.target.value)}
             options={[
               { value: '', label: '— Не назначен —' },
-              ...workers.map(w => ({ value: w.id, label: `${w.full_name} (${w.specialty})` }))
+              ...activeWorkers.map(w => ({ value: w.id, label: `${w.full_name} (${w.specialty})` }))
             ]}
-            disabled={request.status === REQUEST_STATUS.COMPLETED}
+            disabled={request.status === REQUEST_STATUS.COMPLETED || isSubmitting}
           />
         </div>
 
@@ -142,38 +181,32 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           </p>
         </div>
 
-        {/* Блок фотографий До / После */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {request.photo_url && (
             <div>
               <h4 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1"><ImageIcon className="w-4 h-4"/> Фото «До»</h4>
-              <div className="w-full h-40 bg-slate-100 rounded-lg flex items-center justify-center border border-slate-200 overflow-hidden">
-                {request.photo_url === 'placeholder' ? (
-                  <span className="text-xs text-slate-400">Снимок прикреплен</span>
-                ) : (
-                  <img src={request.photo_url} alt="До" className="w-full h-full object-cover" />
-                )}
-              </div>
+              <ProtectedImage 
+                src={request.photo_url} 
+                alt="До" 
+                className="w-full h-40 object-cover rounded-lg border border-slate-200"
+              />
             </div>
           )}
           {(request.result_photo_url || request.worker_comment) && (
             <div className="col-span-1 sm:col-span-1">
               <h4 className="text-sm font-semibold text-emerald-600 mb-2 flex items-center gap-1"><CheckCircle2 className="w-4 h-4"/> Отчёт исполнителя</h4>
               <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg space-y-2">
-                <div className="w-full h-32 bg-slate-100 rounded flex items-center justify-center overflow-hidden">
-                  {request.result_photo_url === 'placeholder_after' || request.result_photo_url === 'placeholder' ? (
-                    <span className="text-xs text-slate-400">Фото «После» прикреплено</span>
-                  ) : (
-                    <img src={request.result_photo_url} alt="После" className="w-full h-full object-cover" />
-                  )}
-                </div>
+                <ProtectedImage 
+                  src={request.result_photo_url} 
+                  alt="После" 
+                  className="w-full h-32 object-cover rounded"
+                />
                 <p className="text-xs text-emerald-800 italic">"{request.worker_comment || 'Комментарий не оставлен'}"</p>
               </div>
             </div>
           )}
         </div>
 
-        {/* Блок стоимости и оценки */}
         <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-4 sm:p-5">
           <h4 className="text-sm font-semibold text-indigo-900 mb-3 flex items-center gap-2">
             <Wrench className="w-4 h-4" /> Приёмка работ и стоимость
@@ -187,11 +220,10 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
                 value={cost} 
                 onChange={(e) => setCost(e.target.value)} 
                 placeholder="Например: 15000"
-                disabled={request.status === REQUEST_STATUS.COMPLETED}
+                disabled={request.status === REQUEST_STATUS.COMPLETED || isSubmitting}
               />
             </div>
             
-            {/* Оценка звездами */}
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Оценка качества</label>
               <div className="flex gap-1 items-center h-[38px]">
@@ -199,8 +231,8 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
                   <button
                     key={star}
                     type="button"
-                    onClick={() => request.status !== REQUEST_STATUS.COMPLETED && setRating(star)}
-                    className={`transition-colors ${request.status === REQUEST_STATUS.COMPLETED ? 'cursor-default' : 'cursor-pointer hover:scale-110'}`}
+                    onClick={() => request.status !== REQUEST_STATUS.COMPLETED && !isSubmitting && setRating(star)}
+                    className={`transition-colors ${request.status === REQUEST_STATUS.COMPLETED || isSubmitting ? 'cursor-default' : 'cursor-pointer hover:scale-110'}`}
                   >
                     <Star className={`w-7 h-7 ${star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
                   </button>
@@ -217,6 +249,7 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
                 value={managerComment}
                 onChange={(e) => setManagerComment(e.target.value)}
                 placeholder="Отзыв о работе исполнителя..."
+                disabled={isSubmitting}
               />
             </div>
           )}
@@ -230,15 +263,14 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
           )}
         </div>
 
-        {/* Кнопки действий */}
         <div className="flex flex-col sm:flex-row justify-end gap-3 pt-4 border-t border-slate-200">
           {request.status === REQUEST_STATUS.CHECKING ? (
             <>
-              <Button variant="secondary" onClick={onClose} className="w-full sm:w-auto justify-center">Отмена</Button>
-              <Button variant="danger" onClick={handleReturnToWork} icon={<RotateCcw className="w-4 h-4" />} className="w-full sm:w-auto justify-center">
+              <Button variant="secondary" onClick={onClose} className="w-full sm:w-auto justify-center" disabled={isSubmitting}>Отмена</Button>
+              <Button variant="danger" onClick={handleReturnToWork} icon={<RotateCcw className="w-4 h-4" />} className="w-full sm:w-auto justify-center" isLoading={isSubmitting}>
                 Вернуть в работу
               </Button>
-              <Button variant="success" onClick={handleApprove} icon={<CheckCircle2 className="w-4 h-4" />} className="w-full sm:w-auto justify-center">
+              <Button variant="success" onClick={handleApprove} icon={<CheckCircle2 className="w-4 h-4" />} className="w-full sm:w-auto justify-center" isLoading={isSubmitting}>
                 Принять и оценить
               </Button>
             </>
@@ -246,9 +278,12 @@ export default function RequestModal({ isOpen, onClose, request, premises, tenan
             <Button variant="secondary" onClick={onClose} className="w-full sm:w-auto justify-center">Закрыть окно</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto justify-center">Отмена</Button>
-              <Button variant="primary" onClick={handleSaveCostAndWorker} className="w-full sm:w-auto justify-center">
-                Сохранить стоимость/исполнителя
+              <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto justify-center" disabled={isSubmitting}>Отмена</Button>
+              <Button variant="primary" onClick={handleSaveCostAndWorker} className="w-full sm:w-auto justify-center" isLoading={isSubmitting}>
+                Сохранить данные
+              </Button>
+              <Button variant="success" onClick={handleCompleteDirect} className="w-full sm:w-auto justify-center" isLoading={isSubmitting}>
+                Закрыть заявку
               </Button>
             </>
           )}

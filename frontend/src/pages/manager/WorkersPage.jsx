@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Search, RotateCcw, Plus, Star, HardHat } from 'lucide-react';
+import { Search, RotateCcw, Plus, Star, HardHat, Archive, RefreshCcw } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { WORKER_SPECIALTIES, PAGE_SIZE } from '../../utils/constants';
 import WorkerForm from '../../components/domain/WorkerForm';
@@ -13,11 +13,12 @@ import EmptyState from '../../components/ui/EmptyState';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/Table';
 
 export default function WorkersPage() {
-  const { workers, getWorkerStats } = useAppContext();
+  const { workers, getWorkerStats, toggleWorkerActive } = useAppContext();
 
   const [search, setSearch] = useState('');
   const [filterSpecialty, setFilterSpecialty] = useState('');
   const [page, setPage] = useState(1);
+  const [activeTab, setActiveTab] = useState('active'); // 'active', 'archived', 'all'
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [selectedWorker, setSelectedWorker] = useState(null);
@@ -30,6 +31,9 @@ export default function WorkersPage() {
 
   const filteredWorkers = useMemo(() => {
     return workers.filter(w => {
+      if (activeTab === 'active' && w.is_active === false) return false;
+      if (activeTab === 'archived' && w.is_active !== false) return false;
+
       const matchesSearch = 
         w.full_name.toLowerCase().includes(search.toLowerCase()) || 
         w.phone.includes(search);
@@ -39,10 +43,22 @@ export default function WorkersPage() {
 
       return true;
     });
-  }, [workers, search, filterSpecialty]);
+  }, [workers, search, filterSpecialty, activeTab]);
 
   const totalPages = Math.ceil(filteredWorkers.length / PAGE_SIZE);
   const currentWorkers = filteredWorkers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const handleToggleActive = async (worker) => {
+    const newStatus = worker.is_active === false;
+    const msg = newStatus ? 'Восстановить сотрудника?' : 'Отправить сотрудника в архив?';
+    if (window.confirm(msg)) {
+      try {
+        await toggleWorkerActive(worker.id, newStatus);
+      } catch {
+        // Ошибка обрабатывается в AppContext
+      }
+    }
+  };
 
   return (
     <div className="animate-fade-in pb-10">
@@ -54,6 +70,15 @@ export default function WorkersPage() {
         <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)} className="w-full sm:w-auto justify-center">
           Добавить сотрудника
         </Button>
+      </div>
+
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-4">
+        {/* Табы */}
+        <div className="flex bg-slate-100 p-1 rounded-lg w-full max-w-sm">
+          <button onClick={() => { setActiveTab('active'); setPage(1); }} className={`flex-1 py-1.5 text-sm font-medium rounded-md transition ${activeTab === 'active' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700'}`}>Активные</button>
+          <button onClick={() => { setActiveTab('archived'); setPage(1); }} className={`flex-1 py-1.5 text-sm font-medium rounded-md transition ${activeTab === 'archived' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700'}`}>В архиве</button>
+          <button onClick={() => { setActiveTab('all'); setPage(1); }} className={`flex-1 py-1.5 text-sm font-medium rounded-md transition ${activeTab === 'all' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700'}`}>Все</button>
+        </div>
       </div>
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
@@ -83,7 +108,6 @@ export default function WorkersPage() {
       {currentWorkers.length > 0 ? (
         <div className="flex flex-col gap-4">
           
-          {/* Desktop Table */}
           <div className="hidden md:block">
             <Table>
               <TableHeader>
@@ -100,14 +124,16 @@ export default function WorkersPage() {
               <TableBody>
                 {currentWorkers.map(worker => {
                   const stats = getWorkerStats(worker.id);
+                  const isArchived = worker.is_active === false;
                   return (
-                    <TableRow key={worker.id}>
+                    <TableRow key={worker.id} className={isArchived ? 'opacity-60 bg-slate-50' : ''}>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+                          <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${isArchived ? 'bg-slate-200 text-slate-500' : 'bg-slate-100 text-slate-500'}`}>
                             <HardHat className="w-4 h-4" />
                           </div>
                           <span className="font-semibold text-slate-900">{worker.full_name}</span>
+                          {isArchived && <Badge variant="neutral">Архив</Badge>}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -127,9 +153,19 @@ export default function WorkersPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="secondary" size="sm" onClick={() => setSelectedWorker(worker)}>
-                          История работ
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button variant="secondary" size="sm" onClick={() => setSelectedWorker(worker)}>
+                            История работ
+                          </Button>
+                          <Button 
+                            variant={isArchived ? 'primary' : 'secondary'} 
+                            size="sm" 
+                            onClick={() => handleToggleActive(worker)} 
+                            title={isArchived ? "Восстановить" : "В архив"}
+                          >
+                            {isArchived ? <RefreshCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -138,15 +174,15 @@ export default function WorkersPage() {
             </Table>
           </div>
 
-          {/* Mobile Cards */}
           <div className="md:hidden flex flex-col gap-3">
             {currentWorkers.map(worker => {
               const stats = getWorkerStats(worker.id);
+              const isArchived = worker.is_active === false;
               return (
-                <div key={worker.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
+                <div key={worker.id} className={`bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3 ${isArchived ? 'opacity-60' : ''}`}>
                   <div className="flex justify-between items-start">
                     <div className="flex items-center gap-2">
-                      <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${isArchived ? 'bg-slate-200' : 'bg-slate-100 text-slate-500'}`}>
                         <HardHat className="w-5 h-5" />
                       </div>
                       <div>
@@ -154,9 +190,18 @@ export default function WorkersPage() {
                         <p className="text-xs text-slate-500 mt-0.5">{worker.phone}</p>
                       </div>
                     </div>
+                    <Button 
+                      variant="ghost" 
+                      size="sm" 
+                      onClick={() => handleToggleActive(worker)} 
+                      className={`px-2 ${isArchived ? 'text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50' : 'text-red-500 hover:text-red-700 hover:bg-red-50'}`}
+                    >
+                      {isArchived ? <RefreshCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                    </Button>
                   </div>
-                  <div>
+                  <div className="flex gap-2 items-center">
                     <Badge variant="primary">{worker.specialty}</Badge>
+                    {isArchived && <Badge variant="neutral">Архив</Badge>}
                   </div>
                   
                   <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border border-slate-100 text-sm">

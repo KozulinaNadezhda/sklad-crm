@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Phone, Mail, MapPin, User, ShieldAlert, History } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -16,30 +16,36 @@ const STATUS_VARIANTS = {
 export default function CounterpartyModal({ isOpen, onClose, tenant }) {
   const { contracts, premises, updateTenantStatus } = useAppContext();
   const toast = useToast();
+  const [isUpdating, setIsUpdating] = useState(false);
 
+  // Формируем историю: подтягиваем договоры либо из AppContext, либо из tenant.contracts (от бэкенда)
   const rentalHistory = useMemo(() => {
     if (!tenant) return [];
 
     const history = [];
     const seenPremises = new Set();
+    
+    // Если бэкенд прислал contracts внутри tenant, берем их. Иначе фильтруем глобальный массив
+    const tenantContracts = tenant.contracts || contracts.filter((c) => c.tenant_id === tenant.id);
 
-    contracts
-      .filter((c) => c.tenant_id === tenant.id)
-      .forEach((c) => {
-        const p = premises.find((pr) => pr.id === c.premises_id);
-        if (p) {
-          history.push({
-            id: c.id,
-            premisesName: `${p.number} (${p.building})`,
-            dateFrom: c.date_from,
-            dateTo: c.date_to,
-            rate: c.rate_rub_month,
-            status: c.status,
-          });
-          seenPremises.add(c.premises_id);
-        }
-      });
+    tenantContracts.forEach((c) => {
+      // В бэкенде у договора может быть вложенный объект premises
+      const p = c.premises || premises.find((pr) => pr.id === c.premises_id);
+      
+      if (p) {
+        history.push({
+          id: c.id,
+          premisesName: `${p.number} (${p.building})`,
+          dateFrom: c.date_from,
+          dateTo: c.date_to,
+          rate: c.rate_rub_month,
+          status: c.status,
+        });
+        seenPremises.add(p.id);
+      }
+    });
 
+    // Добавляем историю из rental_history, если там есть уникальные помещения
     (tenant.rental_history || []).forEach((h) => {
       if (!seenPremises.has(h.premises_id)) {
         const p = premises.find((pr) => pr.id === h.premises_id);
@@ -61,18 +67,25 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
 
   if (!tenant) return null;
 
-  const handleStatusChange = (e) => {
-    updateTenantStatus(tenant.id, e.target.value);
-    toast.success('Статус надежности обновлен');
+  const handleStatusChange = async (e) => {
+    setIsUpdating(true);
+    try {
+      await updateTenantStatus(tenant.id, e.target.value);
+      toast.success('Статус надежности обновлен');
+    } catch {
+      // Ошибка обработана в контексте
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
-  const activeContracts = contracts.filter(c => c.tenant_id === tenant.id && c.status === 'active');
-  const totalMonthlyVolume = activeContracts.reduce((sum, c) => sum + Number(c.rate_rub_month), 0);
+  // Считаем сумму активных договоров
+  const activeContracts = rentalHistory.filter(h => h.status === 'active');
+  const totalMonthlyVolume = activeContracts.reduce((sum, c) => sum + Number(c.rate || 0), 0);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Карточка контрагента" size="lg">
       <div className="space-y-6">
-        {/* Блок: Реквизиты */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 mb-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -105,7 +118,6 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
           </div>
         </div>
 
-        {/* Блок: Финансы и статус */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-soft">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Сумма активных договоров</p>
@@ -128,7 +140,8 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
             <select
               value={tenant.reliability_status}
               onChange={handleStatusChange}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition cursor-pointer"
+              disabled={isUpdating}
+              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition cursor-pointer disabled:opacity-50"
             >
               {Object.values(COUNTERPARTY_STATUS).map(status => (
                 <option key={status} value={status}>{status}</option>
@@ -137,7 +150,6 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
           </div>
         </div>
 
-        {/* Блок: История аренды */}
         <div>
           <h4 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2">
             <History className="w-4 h-4 text-slate-500" /> История и текущие аренды
@@ -145,7 +157,6 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
           
           {rentalHistory.length > 0 ? (
             <>
-              {/* Desktop Table */}
               <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
@@ -179,7 +190,6 @@ export default function CounterpartyModal({ isOpen, onClose, tenant }) {
                 </table>
               </div>
 
-              {/* Mobile Cards */}
               <div className="md:hidden flex flex-col gap-2">
                 {rentalHistory.map((item, idx) => (
                   <div key={idx} className="bg-white border border-slate-200 p-3 rounded-lg flex flex-col gap-2 text-sm shadow-sm">

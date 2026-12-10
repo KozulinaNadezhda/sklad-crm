@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { Eye, Check, X, Zap, Droplet, Flame, Search } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { formatNumber } from '../../utils/format';
+import { formatNumber, formatDate } from '../../utils/format';
 import { 
   READING_STATUS, METER_TYPE, METER_TYPE_UNIT, PAGE_SIZE 
 } from '../../utils/constants';
@@ -29,13 +29,15 @@ const METER_ICONS = {
 };
 
 export default function ManagerMetersPage() {
-  const { readings, meters, premises, tenants, activeComplex, acceptReading } = useAppContext();
+  const { readings, meters, premises, tenants, contracts, activeComplex, acceptReading } = useAppContext();
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState('pending');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterType, setFilterType] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [processingId, setProcessingId] = useState(null);
 
   const [selectedReading, setSelectedReading] = useState(null);
   const [rejectId, setRejectId] = useState(null);
@@ -47,29 +49,52 @@ export default function ManagerMetersPage() {
     setPage(1);
   };
 
+  const pendingCount = useMemo(() => {
+    return readings.filter(r => r.status === READING_STATUS.PENDING).length;
+  }, [readings]);
+
   const enrichedReadings = useMemo(() => {
     return readings.map(r => {
-      const meter = meters.find(m => m.id === r.meter_id) || {};
-      const p = premises.find(pr => pr.id === meter.premises_id) || {};
-      const tenant = tenants.find(t => t.id === r.tenant_id) || {};
+      const meter = meters.find(m => String(m.id) === String(r.meter_id)) || {};
+      const p = premises.find(pr => String(pr.id) === String(meter.premises_id)) || {};
+      
+      let tenant = tenants.find(t => String(t.id) === String(r.tenant_id));
+      
+      if (!tenant && p.id) {
+        const activeContract = contracts.find(c => String(c.premises_id) === String(p.id) && c.status === 'active');
+        if (activeContract) {
+          tenant = tenants.find(t => String(t.id) === String(activeContract.tenant_id));
+        }
+      }
+      tenant = tenant || {};
       
       return { reading: r, meter, premises: p, tenant };
     }).filter(item => {
+      if (activeTab === 'pending' && item.reading.status !== READING_STATUS.PENDING) return false;
+      
       if (activeComplex !== 'Все комплексы' && item.premises.complex !== activeComplex) return false;
       if (search && !item.premises.number?.toLowerCase().includes(search.toLowerCase())) return false;
       if (filterStatus && item.reading.status !== filterStatus) return false;
       if (filterType && item.meter.type !== filterType) return false;
+      
       return true;
-    }).sort((a, b) => new Date(b.reading.date) - new Date(a.reading.date));
-  }, [readings, meters, premises, tenants, activeComplex, search, filterStatus, filterType]);
+    }).sort((a, b) => new Date(b.reading.date) - new Date(a.reading.date)); // Свежие наверху
+  }, [readings, meters, premises, tenants, contracts, activeComplex, activeTab, search, filterStatus, filterType]);
 
   const totalPages = Math.ceil(enrichedReadings.length / PAGE_SIZE);
   const currentReadings = enrichedReadings.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const handleAccept = (id) => {
-    acceptReading(id);
-    toast.success('Показания успешно приняты');
-    setSelectedReading(null);
+  const handleAccept = async (id) => {
+    setProcessingId(id);
+    try {
+      await acceptReading(id);
+      toast.success('Показания успешно приняты');
+      setSelectedReading(null);
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setProcessingId(null);
+    }
   };
 
   const handleRejectClick = (reading) => {
@@ -84,6 +109,25 @@ export default function ManagerMetersPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Проверка показаний</h1>
           <p className="text-sm text-slate-500 mt-1">Прием и валидация данных с приборов учета</p>
         </div>
+      </div>
+
+      <div className="flex gap-2 mb-4 bg-slate-200/50 p-1 rounded-xl w-full max-w-md">
+        <button
+          onClick={() => { setActiveTab('pending'); setPage(1); }}
+          className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${
+            activeTab === 'pending' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Требуют проверки ({pendingCount})
+        </button>
+        <button
+          onClick={() => { setActiveTab('all'); setPage(1); }}
+          className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${
+            activeTab === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Все показания / Архив
+        </button>
       </div>
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
@@ -126,6 +170,7 @@ export default function ManagerMetersPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Дата подачи</TableHead>
                   <TableHead>Помещение</TableHead>
                   <TableHead>Арендатор</TableHead>
                   <TableHead>Прибор</TableHead>
@@ -143,6 +188,9 @@ export default function ManagerMetersPage() {
 
                   return (
                     <TableRow key={reading.id}>
+                      <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                        {formatDate(reading.date)}
+                      </TableCell>
                       <TableCell>
                         <div className="font-semibold text-slate-900">{premises.number || '—'}</div>
                         <div className="text-xs text-slate-500">{premises.building}</div>
@@ -167,12 +215,16 @@ export default function ManagerMetersPage() {
                         <div className="text-xs text-indigo-600 font-medium">+{formatNumber(diff)}</div>
                       </TableCell>
                       <TableCell className="text-center">
-                        <button 
-                          onClick={() => setSelectedReading({ reading, meter, premises, tenant })}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100 transition"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> Фото
-                        </button>
+                        {reading.photo_url ? (
+                          <button 
+                            onClick={() => setSelectedReading({ reading, meter, premises, tenant })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100 transition"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Фото
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">Нет фото</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-col items-start gap-1">
@@ -189,7 +241,13 @@ export default function ManagerMetersPage() {
                       <TableCell className="text-right">
                         {reading.status === READING_STATUS.PENDING ? (
                           <div className="flex justify-end gap-2">
-                            <Button variant="success" size="sm" onClick={() => handleAccept(reading.id)} title="Принять">
+                            <Button 
+                              variant="success" 
+                              size="sm" 
+                              onClick={() => handleAccept(reading.id)} 
+                              title="Принять"
+                              isLoading={processingId === reading.id}
+                            >
                               <Check className="w-4 h-4" />
                             </Button>
                             <Button variant="danger" size="sm" onClick={() => handleRejectClick(reading)} title="Отклонить">
@@ -226,6 +284,10 @@ export default function ManagerMetersPage() {
                     </Badge>
                   </div>
                   
+                  <div className="text-xs text-slate-500 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                    <span className="font-medium">Дата подачи:</span> {formatDate(reading.date)}
+                  </div>
+
                   <div className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                     {METER_ICONS[meter.type]}
                     <div>
@@ -256,12 +318,19 @@ export default function ManagerMetersPage() {
                   )}
 
                   <div className="flex gap-2 pt-1 mt-auto">
-                    <Button variant="secondary" size="sm" className="flex-1 justify-center" onClick={() => setSelectedReading({ reading, meter, premises, tenant })}>
-                      <Eye className="w-4 h-4 mr-1" /> Фото
-                    </Button>
+                    {reading.photo_url ? (
+                      <Button variant="secondary" size="sm" className="flex-1 justify-center" onClick={() => setSelectedReading({ reading, meter, premises, tenant })}>
+                        <Eye className="w-4 h-4 mr-1" /> Фото
+                      </Button>
+                    ) : (
+                      <div className="flex-1 flex items-center justify-center text-xs text-slate-400 border border-slate-200 rounded-lg bg-slate-50">
+                        Нет фото
+                      </div>
+                    )}
+                    
                     {reading.status === READING_STATUS.PENDING && (
                       <>
-                        <Button variant="success" size="sm" className="flex-1 justify-center" onClick={() => handleAccept(reading.id)}>
+                        <Button variant="success" size="sm" className="flex-1 justify-center" onClick={() => handleAccept(reading.id)} isLoading={processingId === reading.id}>
                           <Check className="w-4 h-4 mr-1" /> Принять
                         </Button>
                         <Button variant="danger" size="sm" className="flex-1 justify-center" onClick={() => handleRejectClick(reading)}>
@@ -285,8 +354,8 @@ export default function ManagerMetersPage() {
       ) : (
         <EmptyState 
           title="Показаний не найдено" 
-          description="По вашему запросу нет данных. Попробуйте изменить фильтры."
-          action={<Button onClick={resetFilters} variant="secondary">Сбросить фильтры</Button>}
+          description={activeTab === 'pending' ? 'Нет новых показаний, требующих проверки.' : 'По вашему запросу нет данных.'}
+          action={activeTab === 'all' ? <Button onClick={resetFilters} variant="secondary">Сбросить фильтры</Button> : null}
         />
       )}
 
@@ -296,6 +365,7 @@ export default function ManagerMetersPage() {
         data={selectedReading}
         onAccept={handleAccept}
         onReject={handleRejectClick}
+        isSubmitting={processingId === selectedReading?.reading?.id}
       />
 
       <RejectReasonModal 

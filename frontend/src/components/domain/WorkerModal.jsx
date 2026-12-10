@@ -23,7 +23,6 @@ export default function WorkerModal({ isOpen, onClose, worker }) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Карточка сотрудника" size="lg">
       <div className="space-y-6">
-        {/* Шапка */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 gap-4">
           <div>
             <h2 className="text-xl font-bold text-slate-900">{worker.full_name}</h2>
@@ -41,7 +40,6 @@ export default function WorkerModal({ isOpen, onClose, worker }) {
           </div>
         </div>
 
-        {/* Статистика */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <div className="bg-white border border-slate-200 p-3 sm:p-4 rounded-xl flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 shadow-soft">
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-orange-50 flex items-center justify-center text-orange-600 shrink-0">
@@ -63,13 +61,11 @@ export default function WorkerModal({ isOpen, onClose, worker }) {
           </div>
         </div>
 
-        {/* История работ */}
         <div>
           <h3 className="text-sm font-semibold text-slate-900 mb-3">История заявок</h3>
           
           {workerRequests.length > 0 ? (
             <>
-              {/* Desktop Table */}
               <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden max-h-[300px] overflow-y-auto">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider sticky top-0 border-b border-slate-200">
@@ -111,7 +107,6 @@ export default function WorkerModal({ isOpen, onClose, worker }) {
                 </table>
               </div>
 
-              {/* Mobile Cards */}
               <div className="md:hidden flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
                 {workerRequests.map(req => {
                   const p = premises.find(pr => pr.id === req.premises_id);

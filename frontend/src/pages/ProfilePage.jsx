@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { formatMoney, formatDate } from '../utils/format';
-import { ROLE, ROLE_LABEL, COMPLEX_OPTIONS } from '../utils/constants';
+import { ROLE, ROLE_LABEL } from '../utils/constants';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
@@ -49,8 +49,23 @@ function ChangePasswordModal({ isOpen, onClose }) {
   );
 }
 
+// Очистка имени от текста в скобках
+const cleanName = (name) => {
+  if (!name) return '';
+  return name.replace(/\s*\([^)]*\)/g, '').trim();
+};
+
+// Генерация инициалов (только буквы)
+const getInitials = (name) => {
+  if (!name) return '??';
+  const parts = name.replace(/[^a-zA-Zа-яА-ЯёЁ\s]/g, '').trim().split(/\s+/).filter(p => p);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+  return '??';
+};
+
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, isDemoMode } = useAuth();
   const { contracts, premises, tenants, workers, getWorkerStats, resetData } = useAppContext();
   const navigate = useNavigate();
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -58,30 +73,26 @@ export default function ProfilePage() {
   const isManager = user?.role === ROLE.MANAGER;
   const isWorker = user?.role === ROLE.WORKER;
 
-  const initials = user?.name
-    ?.split(' ')
-    .map(n => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || '??';
+  const displayName = cleanName(user?.full_name || user?.name);
+  const initials = getInitials(displayName);
 
   const tenantData = useMemo(() => {
     if (isManager || isWorker || !user?.tenant_id) return null;
-    return tenants.find(t => t.id === user.tenant_id);
+    return tenants.find(t => String(t.id) === String(user.tenant_id));
   }, [tenants, user, isManager, isWorker]);
 
   const workerData = useMemo(() => {
     if (!isWorker || !user?.worker_id) return null;
-    return workers.find(w => w.id === user.worker_id);
+    return workers.find(w => String(w.id) === String(user.worker_id));
   }, [workers, user, isWorker]);
 
   const myContracts = useMemo(() => {
     if (isManager || isWorker || !user?.tenant_id) return [];
     return contracts
-      .filter(c => c.tenant_id === user.tenant_id && c.status === 'active')
+      .filter(c => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
       .map(c => ({
         ...c,
-        premises: premises.find(p => p.id === c.premises_id)
+        premises: premises.find(p => String(p.id) === String(c.premises_id))
       }))
       .filter(c => c.premises);
   }, [contracts, premises, user, isManager, isWorker]);
@@ -92,8 +103,13 @@ export default function ProfilePage() {
       totalPremises: premises.length,
       occupied: premises.filter(p => p.status === 'Занят').length,
       free: premises.filter(p => p.status === 'Свободен').length,
+      repair: premises.filter(p => p.status === 'Ремонт').length,
     };
   }, [premises, isManager]);
+
+  const availableComplexes = useMemo(() => {
+    return [...new Set(premises.map(p => p.complex).filter(Boolean))];
+  }, [premises]);
 
   const workerStats = useMemo(() => {
     if (!isWorker || !user?.worker_id) return null;
@@ -124,7 +140,7 @@ export default function ProfilePage() {
               </div>
             </div>
             <div className="flex-1 flex flex-col justify-center">
-              <h2 className="text-xl font-bold text-slate-900">{user?.name}</h2>
+              <h2 className="text-xl font-bold text-slate-900">{displayName}</h2>
               <div className="mt-2 mb-4 md:mb-6 flex justify-center sm:justify-start md:justify-center">
                 <Badge variant={isManager ? 'primary' : (isWorker ? 'warning' : 'success')}>
                   {ROLE_LABEL[user?.role]}
@@ -138,10 +154,10 @@ export default function ProfilePage() {
                   </div>
                 )}
                 <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
-                  <Phone className="w-4 h-4 text-slate-400" /> {user?.phone}
+                  <Phone className="w-4 h-4 text-slate-400" /> {user?.phone || 'Не указан'}
                 </div>
                 <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
-                  <Mail className="w-4 h-4 text-slate-400" /> {user?.email}
+                  <Mail className="w-4 h-4 text-slate-400" /> {user?.email || 'Не указан'}
                 </div>
               </div>
 
@@ -165,7 +181,6 @@ export default function ProfilePage() {
               <Card>
                 <CardHeader title="Данные организации" description="Реквизиты вашей компании" />
                 <CardContent className="space-y-4">
-                  {/* grid-cols-1 sm:grid-cols-2, break-all для email */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <div>
                       <p className="text-slate-500 mb-1">Название</p>
@@ -241,10 +256,10 @@ export default function ProfilePage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-slate-50 p-4 rounded-xl text-center border border-slate-100">
                       <p className="text-2xl font-bold text-slate-900">{managerStats?.totalPremises}</p>
-                      <p className="text-xs text-slate-500 uppercase tracking-wider mt-1">Всего объектов</p>
+                      <p className="text-xs text-slate-500 uppercase tracking-wider mt-1">Всего</p>
                     </div>
                     <div className="bg-blue-50 p-4 rounded-xl text-center border border-blue-100">
                       <p className="text-2xl font-bold text-blue-700">{managerStats?.occupied}</p>
@@ -254,12 +269,16 @@ export default function ProfilePage() {
                       <p className="text-2xl font-bold text-emerald-700">{managerStats?.free}</p>
                       <p className="text-xs text-emerald-600 uppercase tracking-wider mt-1">Свободно</p>
                     </div>
+                    <div className="bg-orange-50 p-4 rounded-xl text-center border border-orange-100">
+                      <p className="text-2xl font-bold text-orange-700">{managerStats?.repair}</p>
+                      <p className="text-xs text-orange-600 uppercase tracking-wider mt-1">В ремонте</p>
+                    </div>
                   </div>
 
                   <div>
                     <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Доступные комплексы</p>
                     <div className="flex flex-wrap gap-2">
-                      {COMPLEX_OPTIONS.map(c => (
+                      {availableComplexes.map(c => (
                         <span key={c} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium">
                           <Building2 className="w-4 h-4 text-slate-500" /> {c}
                         </span>
@@ -269,19 +288,21 @@ export default function ProfilePage() {
                 </CardContent>
               </Card>
 
-              <Card className="border-red-100 bg-red-50/30">
-                <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <h3 className="text-sm font-semibold text-red-800">Сброс демонстрационных данных</h3>
-                    <p className="text-xs text-red-600 mt-1 max-w-sm">
-                      Вернет все склады, договоры и заявки в исходное состояние (как после первого запуска).
-                    </p>
-                  </div>
-                  <Button variant="danger" icon={<RotateCcw className="w-4 h-4" />} onClick={resetData} className="w-full sm:w-auto shrink-0">
-                    Сбросить
-                  </Button>
-                </CardContent>
-              </Card>
+              {isDemoMode && (
+                <Card className="border-red-100 bg-red-50/30">
+                  <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-red-800">Сброс демонстрационных данных</h3>
+                      <p className="text-xs text-red-600 mt-1 max-w-sm">
+                        Вернет все склады, договоры и заявки в исходное состояние (как после первого запуска).
+                      </p>
+                    </div>
+                    <Button variant="danger" icon={<RotateCcw className="w-4 h-4" />} onClick={resetData} className="w-full sm:w-auto shrink-0">
+                      Сбросить
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
             </>
           )}
 

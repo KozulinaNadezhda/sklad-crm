@@ -43,15 +43,15 @@ export default function ManagerRequestsPage() {
 
   const enrichedRequests = useMemo(() => {
     return requests.map(r => {
-      const p = premises.find(pr => pr.id === r.premises_id) || {};
-      const contract = contracts.find(c => c.premises_id === p.id && c.status === 'active');
-      const tenant = contract ? tenants.find(t => t.id === contract.tenant_id) : null;
-      const worker = workers.find(w => w.id === r.worker_id);
+      const p = premises.find(pr => String(pr.id) === String(r.premises_id)) || {};
+      const contract = contracts.find(c => String(c.premises_id) === String(p.id) && c.status === 'active');
+      const tenant = contract ? tenants.find(t => String(t.id) === String(contract.tenant_id)) : null;
+      const worker = workers.find(w => String(w.id) === String(r.worker_id));
       
       return { request: r, premises: p, tenant, worker };
     }).filter(item => {
       if (activeComplex !== 'Все комплексы' && item.premises.complex !== activeComplex) return false;
-      if (search && !item.request.title.toLowerCase().includes(search.toLowerCase()) && !item.request.id.includes(search)) return false;
+      if (search && !item.request.title.toLowerCase().includes(search.toLowerCase()) && !String(item.request.id).includes(search)) return false;
       if (filterStatus && item.request.status !== filterStatus) return false;
       if (filterUrgency && item.request.urgency !== filterUrgency) return false;
       if (filterCategory && item.request.category !== filterCategory) return false;
@@ -118,7 +118,6 @@ export default function ManagerRequestsPage() {
 
       {currentRequests.length > 0 ? (
         <div className="flex flex-col gap-4">
-          {/* Desktop Table */}
           <div className="hidden md:block">
             <Table>
               <TableHeader>
@@ -201,7 +200,6 @@ export default function ManagerRequestsPage() {
             </Table>
           </div>
 
-          {/* Mobile Cards */}
           <div className="md:hidden flex flex-col gap-3">
             {currentRequests.map(({ request, premises, worker }) => (
               <div key={request.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
@@ -278,8 +276,8 @@ export default function ManagerRequestsPage() {
         isOpen={!!selectedRequest} 
         onClose={() => setSelectedRequest(null)} 
         request={selectedRequest}
-        premises={premises.find(p => p.id === selectedRequest?.premises_id)}
-        tenant={selectedRequest ? enrichedRequests.find(e => e.request.id === selectedRequest.id)?.tenant : null}
+        premises={premises.find(p => String(p.id) === String(selectedRequest?.premises_id))}
+        tenant={selectedRequest ? enrichedRequests.find(e => String(e.request.id) === String(selectedRequest.id))?.tenant : null}
       />
     </div>
   );

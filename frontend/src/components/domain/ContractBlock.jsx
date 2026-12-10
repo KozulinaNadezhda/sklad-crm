@@ -3,7 +3,7 @@ import { FileText, Download, AlertTriangle, ShieldCheck, CheckCircle2, XCircle, 
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDate, toInputDate, toInputDateTime } from '../../utils/format';
-import { CONTRACT_STATUS, COUNTERPARTY_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
+import { COUNTERPARTY_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
 import TenantForm from './TenantForm';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -12,14 +12,19 @@ import Select from '../ui/Select';
 
 export default function ContractBlock({ premises }) {
   const { 
-    tenants, contracts, createContract, scheduleMeeting, uploadScan, activateContract, terminateContract, updateWarehouse 
+    tenants, contracts, createContract, scheduleMeeting, uploadScan, 
+    activateContract, terminateContract, updateWarehouse, downloadContractPdf 
   } = useAppContext();
   const toast = useToast();
   const [isTenantModalOpen, setIsTenantModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Безопасное извлечение ID
+  const existingContractId = typeof premises.contract === 'object' ? premises.contract?.id : premises.contract;
+  
   const existingContract = useMemo(() => {
-    return premises.contract ? contracts.find(c => c.id === premises.contract) : null;
-  }, [premises.contract, contracts]);
+    return existingContractId ? contracts.find(c => String(c.id) === String(existingContractId)) : null;
+  }, [existingContractId, contracts]);
 
   const [selectedTenantId, setSelectedTenantId] = useState(existingContract?.tenant_id || '');
   const [dateFrom, setDateFrom] = useState(toInputDate(existingContract?.date_from) || '');
@@ -27,61 +32,103 @@ export default function ContractBlock({ premises }) {
   const [rate, setRate] = useState(existingContract?.rate_rub_month || '');
   const [contractStatus, setContractStatus] = useState(existingContract?.status || 'draft');
   const [meetingDate, setMeetingDate] = useState(toInputDateTime(existingContract?.meeting_date) || '');
-  const [scanName, setScanName] = useState(existingContract?.signed_scan_name || '');
   
-  // Состояние для пакета услуг
+  const [scanFile, setScanFile] = useState(null);
   const [servicePackage, setServicePackage] = useState(existingContract?.service_package || 'basic');
 
-  const selectedTenant = tenants.find(t => t.id === selectedTenantId);
+  const selectedTenant = tenants.find(t => String(t.id) === String(selectedTenantId));
   const currentPackage = SERVICE_PACKAGES[servicePackage];
 
-  const handleSaveAndActivate = () => {
+  const handleSaveAndActivate = async () => {
     if (!selectedTenantId || !dateFrom || !dateTo || !rate) {
       toast.error('Заполните все обязательные поля договора');
       return;
     }
 
-    let contractId = existingContract?.id;
+    setIsSubmitting(true);
+    try {
+      let contractId = existingContract?.id;
 
-    if (!contractId) {
-      contractId = createContract({
-        premises_id: premises.id,
-        tenant_id: selectedTenantId,
-        date_from: dateFrom,
-        date_to: dateTo,
-        rate_rub_month: Number(rate),
-        status: 'draft',
-        service_package: servicePackage, // Передаем пакет при создании
-      });
+      if (!contractId) {
+        contractId = await createContract({
+          premises_id: Number(premises.id),
+          tenant_id: Number(selectedTenantId),
+          date_from: dateFrom,
+          date_to: dateTo,
+          rate_rub_month: Number(rate),
+          status: 'draft',
+          service_package: servicePackage,
+        });
+      }
+
+      if (contractStatus === 'signing_scheduled' || contractStatus === 'active') {
+        if (!meetingDate) {
+          toast.error('Укажите дату и время встречи');
+          setIsSubmitting(false);
+          return;
+        }
+        await scheduleMeeting(contractId, meetingDate);
+      }
+
+      if (scanFile) {
+        await uploadScan(contractId, scanFile);
+      }
+
+      if (contractStatus === 'active') {
+        await activateContract(contractId, Number(premises.id), Number(selectedTenantId), dateFrom);
+        toast.success('Договор активирован, склад заселен!');
+        return;
+      }
+
+      toast.success('Договор успешно сохранен');
+    } catch {
+      // Ошибка обрабатывается в контексте
+    } finally {
+      setIsSubmitting(false);
     }
-
-    if (contractStatus === 'signing_scheduled') {
-      scheduleMeeting(contractId, meetingDate);
-    } else if (contractStatus === 'active') {
-      activateContract(contractId, premises.id, selectedTenantId, dateFrom);
-      toast.success('Договор активирован, склад заселен!');
-      return;
-    }
-
-    if (scanName) {
-      uploadScan(contractId, scanName);
-    }
-
-    toast.success('Договор сохранен в статусе: ' + (CONTRACT_STATUS[contractStatus.toUpperCase()] || 'Черновик'));
   };
 
-  const handleGeneratePdf = () => {
+  const handleGeneratePdf = async () => {
     if (!existingContract && !selectedTenantId) {
       toast.error('Сначала выберите арендатора');
       return;
     }
-    toast.success('Договор сформирован и скачан в формате PDF');
+
+    setIsSubmitting(true);
+    try {
+      let contractId = existingContract?.id;
+      
+      if (!contractId) {
+        contractId = await createContract({
+          premises_id: Number(premises.id),
+          tenant_id: Number(selectedTenantId),
+          date_from: dateFrom,
+          date_to: dateTo,
+          rate_rub_month: Number(rate),
+          status: 'draft',
+          service_package: servicePackage,
+        });
+      }
+
+      await downloadContractPdf(contractId, `contract-${contractId}.pdf`);
+    } catch {
+      // Ошибка обрабатывается в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleTerminate = () => {
+  const handleTerminate = async () => {
     if (window.confirm('Вы уверены, что хотите расторгнуть договор и освободить склад?')) {
-      terminateContract(existingContract.id, premises.id, existingContract.tenant_id);
-      toast.success('Договор расторгнут. Склад свободен.');
+      setIsSubmitting(true);
+      try {
+        await terminateContract(existingContract.id, Number(premises.id), Number(existingContract.tenant_id));
+        toast.success('Договор расторгнут. Склад свободен.');
+      } catch {
+        // Ошибка обрабатывается в контексте
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -93,10 +140,17 @@ export default function ContractBlock({ premises }) {
         </div>
         <h3 className="text-xl font-semibold text-slate-900 mb-2">Помещение на ремонте</h3>
         <p className="text-slate-500 mb-6 max-w-sm">Объект временно недоступен для заселения. Завершите работы, чтобы вернуть его в оборот.</p>
-        <Button variant="primary" onClick={() => {
-          updateWarehouse(premises.id, { status: 'Свободен' });
-          toast.success('Склад переведен в статус «Свободен»');
-        }}>
+        <Button variant="primary" onClick={async () => {
+          setIsSubmitting(true);
+          try {
+            await updateWarehouse(Number(premises.id), { status: 'Свободен' });
+            toast.success('Склад переведен в статус «Свободен»');
+          } catch {
+            // Ошибка обрабатывается в контексте
+          } finally {
+            setIsSubmitting(false);
+          }
+        }} isLoading={isSubmitting}>
           Вернуть в статус «Свободен»
         </Button>
       </div>
@@ -104,7 +158,7 @@ export default function ContractBlock({ premises }) {
   }
 
   if (premises.status === 'Занят' && existingContract) {
-    const tenant = tenants.find(t => t.id === existingContract.tenant_id);
+    const tenant = tenants.find(t => String(t.id) === String(existingContract.tenant_id));
     const activePackage = SERVICE_PACKAGES[existingContract.service_package || 'basic'];
     
     return (
@@ -147,12 +201,11 @@ export default function ContractBlock({ premises }) {
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Скан договора</p>
               <p className="text-sm text-indigo-600 flex items-center gap-1">
-                <FileText className="w-4 h-4" /> {existingContract.signed_scan_name || 'Не загружен'}
+                <FileText className="w-4 h-4" /> {existingContract.signed_scan_name || 'Загружен'}
               </p>
             </div>
           </div>
 
-          {/* Блок отображения пакета услуг */}
           <div className="col-span-2 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
             <p className="text-xs font-semibold text-indigo-400 uppercase tracking-wider mb-2 flex items-center gap-1">
               <Package className="w-4 h-4" /> Пакет обслуживания
@@ -168,10 +221,15 @@ export default function ContractBlock({ premises }) {
         </div>
 
         <div className="p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row gap-3">
-          <Button variant="secondary" className="flex-1" icon={<Download className="w-4 h-4" />} onClick={handleGeneratePdf}>
+          <Button 
+            variant="secondary" 
+            className="flex-1" 
+            icon={<Download className="w-4 h-4" />} 
+            onClick={() => downloadContractPdf(existingContract.id, `contract-${existingContract.id}.pdf`)}
+          >
             Скачать PDF
           </Button>
-          <Button variant="danger" className="flex-1" icon={<XCircle className="w-4 h-4" />} onClick={handleTerminate}>
+          <Button variant="danger" className="flex-1" icon={<XCircle className="w-4 h-4" />} onClick={handleTerminate} isLoading={isSubmitting}>
             Расторгнуть договор
           </Button>
         </div>
@@ -223,7 +281,6 @@ export default function ContractBlock({ premises }) {
           </div>
           <Input label="Арендная ставка (руб/мес)" type="number" value={rate} onChange={(e) => setRate(e.target.value)} required />
 
-          {/* Выбор пакета аренды */}
           <div className="pt-4 border-t border-slate-100">
             <Select
               label="Пакет аренды и услуг"
@@ -270,10 +327,10 @@ export default function ContractBlock({ premises }) {
                   <input 
                     type="file" 
                     accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) => setScanName(e.target.files[0]?.name || '')}
+                    onChange={(e) => setScanFile(e.target.files[0] || null)}
                     className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 transition"
                   />
-                  {scanName && <p className="mt-2 text-sm text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-4 h-4"/> Загружен: {scanName}</p>}
+                  {scanFile && <p className="mt-2 text-sm text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-4 h-4"/> Выбран файл: {scanFile.name}</p>}
                 </div>
               </div>
             )}
@@ -281,10 +338,22 @@ export default function ContractBlock({ premises }) {
         </div>
 
         <div className="p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row gap-3">
-          <Button variant="secondary" className="flex-1" icon={<FileText className="w-4 h-4" />} onClick={handleGeneratePdf}>
+          <Button 
+            variant="secondary" 
+            className="flex-1" 
+            icon={<FileText className="w-4 h-4" />} 
+            onClick={handleGeneratePdf} 
+            isLoading={isSubmitting}
+          >
             Сформировать PDF
           </Button>
-          <Button variant="primary" className="flex-1" icon={<ShieldCheck className="w-4 h-4" />} onClick={handleSaveAndActivate}>
+          <Button 
+            variant="primary" 
+            className="flex-1" 
+            icon={<ShieldCheck className="w-4 h-4" />} 
+            onClick={handleSaveAndActivate} 
+            isLoading={isSubmitting}
+          >
             Заселить и активировать
           </Button>
         </div>

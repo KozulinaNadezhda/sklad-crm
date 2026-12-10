@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { Building2, MapPin, Download, Calendar, CheckCircle2, Package } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
-import { useToast } from '../../context/ToastContext';
 import { formatMoney, formatDate, formatDateTime } from '../../utils/format';
 import { CONTRACT_STATUS, SERVICE_PACKAGES } from '../../utils/constants';
 import Badge from '../../components/ui/Badge';
@@ -23,23 +22,22 @@ const PACKAGE_FEATURES = {
 
 export default function MyWarehousePage() {
   const { user } = useAuth();
-  const { contracts, premises } = useAppContext();
-  const toast = useToast();
+  const { contracts, premises, downloadContractPdf } = useAppContext();
 
   const myContracts = useMemo(() => {
     if (!user?.tenant_id) return [];
     
     return contracts.filter(c => 
-      c.tenant_id === user.tenant_id && 
+      String(c.tenant_id) === String(user.tenant_id) && 
       ['draft', 'signing_scheduled', 'active'].includes(c.status)
     ).map(contract => {
-      const premisesData = premises.find(p => p.id === contract.premises_id);
+      const premisesData = premises.find(p => String(p.id) === String(contract.premises_id));
       return { contract, premises: premisesData };
     }).filter(item => item.premises);
   }, [contracts, premises, user]);
 
-  const handleDownloadPdf = () => {
-    toast.success('Договор сформирован и скачан в формате PDF');
+  const handleDownloadPdf = (contractId) => {
+    downloadContractPdf(contractId, `contract-${contractId}.pdf`);
   };
 
   if (myContracts.length === 0) {
@@ -69,7 +67,6 @@ export default function MyWarehousePage() {
 
           return (
             <div key={contract.id} className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col h-full">
-              {/* Шапка карточки: перенос на мобильных */}
               <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-slate-50/50">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Бокс {premises.number}</h2>
@@ -81,7 +78,6 @@ export default function MyWarehousePage() {
               </div>
 
               <div className="p-5 space-y-4 flex-1">
-                {/* Плашка о встрече */}
                 {contract.status === 'signing_scheduled' && contract.meeting_date && (
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 flex items-start gap-2 text-blue-800">
                     <Calendar className="w-5 h-5 shrink-0 mt-0.5" />
@@ -92,13 +88,11 @@ export default function MyWarehousePage() {
                   </div>
                 )}
 
-                {/* Адрес */}
                 <div className="flex items-start gap-2 text-sm text-slate-600">
                   <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
                   <span>{premises.address}</span>
                 </div>
 
-                {/* Блок Пакета Обслуживания с сеткой 1/2 колонки */}
                 <div className="bg-indigo-50/60 p-3 rounded-lg border border-indigo-100">
                   <p className="text-xs font-semibold text-indigo-900 mb-2 flex items-center gap-1.5">
                     <Package className="w-4 h-4 text-indigo-600" /> 
@@ -114,7 +108,6 @@ export default function MyWarehousePage() {
                   </ul>
                 </div>
 
-                {/* Данные договора */}
                 <div className="pt-2 space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-slate-500">№ Договора</span>
@@ -131,9 +124,8 @@ export default function MyWarehousePage() {
                 </div>
               </div>
 
-              {/* Кнопка PDF */}
               <div className="p-5 border-t border-slate-100 bg-slate-50">
-                <Button variant="secondary" className="w-full sm:w-auto" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf}>
+                <Button variant="secondary" className="w-full sm:w-auto" icon={<Download className="w-4 h-4" />} onClick={() => handleDownloadPdf(contract.id)}>
                   Скачать договор (PDF)
                 </Button>
               </div>

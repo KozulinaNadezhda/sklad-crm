@@ -1,27 +1,66 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, ShieldCheck, UserCircle, Wrench } from 'lucide-react';
+import { Building2, ShieldCheck, UserCircle, Wrench, Server, ServerOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, isDemoMode, isLoading } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+  
   const [loginValue, setLoginValue] = useState('');
   const [password, setPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleDemoLogin = (role) => {
-    login(role);
-    if (role === 'manager') navigate('/manager/warehouses');
-    else if (role === 'tenant') navigate('/tenant/my-warehouse');
-    else navigate('/worker/tasks');
+  const handleDemoLogin = async (role) => {
+    setIsSubmitting(true);
+    setErrorMsg('');
+    try {
+      let username, pass;
+      if (role === 'manager') { username = 'manager'; pass = 'manager123'; }
+      else if (role === 'tenant') { username = 'tenant'; pass = 'tenant123'; }
+      else { username = 'worker'; pass = 'worker123'; }
+
+      await login(username, pass);
+      
+      if (role === 'manager') navigate('/manager/warehouses');
+      else if (role === 'tenant') navigate('/tenant/my-warehouse');
+      else navigate('/worker/tasks');
+    } catch (err) {
+      setErrorMsg(err.message);
+      toast.error(err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    handleDemoLogin('manager'); // Для демо
+    setIsSubmitting(true);
+    setErrorMsg('');
+    try {
+      await login(loginValue, password);
+      // Перенаправление определит App.jsx через FallbackRoute
+      navigate('/');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center">
+        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mb-4" />
+        <p className="text-slate-500">Подключение к серверу...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
@@ -37,6 +76,14 @@ export default function LoginPage() {
         <p className="mt-2 text-center text-sm text-slate-600">
           B2B-платформа для управления складскими помещениями
         </p>
+        
+        {/* Индикатор подключения */}
+        <div className="mt-4 flex justify-center">
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${isDemoMode ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-700'}`}>
+            {isDemoMode ? <ServerOff className="w-3.5 h-3.5" /> : <Server className="w-3.5 h-3.5" />}
+            {isDemoMode ? 'Автономный демо-режим' : 'Подключено к серверу'}
+          </span>
+        </div>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
@@ -47,6 +94,7 @@ export default function LoginPage() {
               placeholder="Введите телефон или логин"
               value={loginValue}
               onChange={(e) => setLoginValue(e.target.value)}
+              error={errorMsg ? " " : undefined}
               required
             />
             
@@ -58,6 +106,12 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
             />
+
+            {errorMsg && (
+              <div className="p-3 bg-red-50 text-red-700 text-sm rounded-lg border border-red-200">
+                {errorMsg}
+              </div>
+            )}
 
             <div className="flex items-center justify-between">
               <div className="flex items-center">
@@ -77,7 +131,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <Button type="submit" variant="primary" className="w-full justify-center">
+            <Button type="submit" variant="primary" className="w-full justify-center" isLoading={isSubmitting}>
               Войти
             </Button>
           </form>
@@ -98,6 +152,7 @@ export default function LoginPage() {
                 type="button"
                 variant="secondary"
                 onClick={() => handleDemoLogin('manager')}
+                disabled={isSubmitting}
                 icon={<ShieldCheck className="w-4 h-4 text-indigo-600" />}
                 className="justify-center px-2"
               >
@@ -107,6 +162,7 @@ export default function LoginPage() {
                 type="button"
                 variant="secondary"
                 onClick={() => handleDemoLogin('tenant')}
+                disabled={isSubmitting}
                 icon={<UserCircle className="w-4 h-4 text-emerald-600" />}
                 className="justify-center px-2"
               >
@@ -116,6 +172,7 @@ export default function LoginPage() {
                 type="button"
                 variant="secondary"
                 onClick={() => handleDemoLogin('worker')}
+                disabled={isSubmitting}
                 icon={<Wrench className="w-4 h-4 text-orange-500" />}
                 className="justify-center px-2"
               >

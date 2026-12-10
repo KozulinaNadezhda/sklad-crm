@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit2, Check, X, Plus, Box, Gauge } from 'lucide-react';
+import { ArrowLeft, Edit2, Check, X, Plus, Box, Gauge, Loader2 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatArea } from '../../utils/format';
@@ -19,16 +19,27 @@ const STATUS_VARIANTS = {
 export default function WarehouseCardPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { premises, meters, updateWarehouse, addMeter } = useAppContext();
+  const { premises, meters, updateWarehouse, addMeter, isLoading } = useAppContext();
   const toast = useToast();
 
-  const warehouse = premises.find(p => p.id === id);
+  // Безопасное сравнение ID
+  const warehouse = premises.find(p => String(p.id) === String(id));
 
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [isAddingMeter, setIsAddingMeter] = useState(false);
   const [newMeter, setNewMeter] = useState({ type: 'Электричество', serial_number: '' });
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mb-4" />
+        <p className="text-slate-500">Загрузка данных склада...</p>
+      </div>
+    );
+  }
 
   if (!warehouse) {
     return (
@@ -41,7 +52,8 @@ export default function WarehouseCardPage() {
     );
   }
 
-  const warehouseMeters = meters.filter(m => m.premises_id === id);
+  // Безопасное сравнение ID счетчиков
+  const warehouseMeters = meters.filter(m => String(m.premises_id) === String(id));
 
   const handleEditClick = () => {
     setEditData({
@@ -54,30 +66,44 @@ export default function WarehouseCardPage() {
     setIsEditing(true);
   };
 
-  const handleSave = () => {
-    updateWarehouse(id, {
-      area: Number(editData.area),
-      ceiling_height: Number(editData.ceiling_height),
-      gate_height: Number(editData.gate_height),
-      floor_load: Number(editData.floor_load),
-      temp_mode: editData.temp_mode,
-    });
-    setIsEditing(false);
-    toast.success('Параметры помещения обновлены');
+  const handleSave = async () => {
+    setIsSubmitting(true);
+    try {
+      await updateWarehouse(Number(id), {
+        area: Number(editData.area),
+        ceiling_height: Number(editData.ceiling_height),
+        gate_height: Number(editData.gate_height),
+        floor_load: Number(editData.floor_load),
+        temp_mode: editData.temp_mode,
+      });
+      setIsEditing(false);
+      toast.success('Параметры помещения обновлены');
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleAddMeter = (e) => {
+  const handleAddMeter = async (e) => {
     e.preventDefault();
     if (!newMeter.serial_number) return;
-    addMeter({ ...newMeter, premises_id: id });
-    setIsAddingMeter(false);
-    setNewMeter({ type: 'Электричество', serial_number: '' });
-    toast.success('Прибор учета привязан');
+    
+    setIsSubmitting(true);
+    try {
+      await addMeter({ ...newMeter, premises_id: Number(id) });
+      setIsAddingMeter(false);
+      setNewMeter({ type: 'Электричество', serial_number: '' });
+      toast.success('Прибор учета привязан');
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="animate-fade-in pb-10">
-      {/* Шапка */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div className="flex items-start sm:items-center gap-3 sm:gap-4">
           <Link to="/manager/warehouses" className="mt-0.5 sm:mt-0 shrink-0">
@@ -97,7 +123,6 @@ export default function WarehouseCardPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         
-        {/* ЛЕВАЯ КОЛОНКА: Темный паспорт */}
         <div className="lg:col-span-2 bg-slate-900 text-white rounded-xl shadow-card overflow-hidden flex flex-col">
           <div className="p-4 sm:p-6 border-b border-slate-800 flex justify-between items-center">
             <h2 className="text-base sm:text-lg font-semibold flex items-center gap-2">
@@ -109,10 +134,10 @@ export default function WarehouseCardPage() {
               </button>
             ) : (
               <div className="flex gap-2">
-                <button onClick={() => setIsEditing(false)} className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-lg transition">
+                <button onClick={() => setIsEditing(false)} className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-lg transition" disabled={isSubmitting}>
                   <X className="w-4 h-4" />
                 </button>
-                <button onClick={handleSave} className="p-1.5 text-emerald-400 hover:text-emerald-300 bg-slate-800 rounded-lg transition">
+                <button onClick={handleSave} className="p-1.5 text-emerald-400 hover:text-emerald-300 bg-slate-800 rounded-lg transition" disabled={isSubmitting}>
                   <Check className="w-4 h-4" />
                 </button>
               </div>
@@ -213,8 +238,8 @@ export default function WarehouseCardPage() {
                     required
                   />
                   <div className="flex gap-2 justify-end pt-1">
-                    <button type="button" onClick={() => setIsAddingMeter(false)} className="text-xs text-slate-400 hover:text-white px-2 py-1">Отмена</button>
-                    <button type="submit" className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded">Привязать</button>
+                    <button type="button" onClick={() => setIsAddingMeter(false)} className="text-xs text-slate-400 hover:text-white px-2 py-1" disabled={isSubmitting}>Отмена</button>
+                    <button type="submit" className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded" disabled={isSubmitting}>Привязать</button>
                   </div>
                 </form>
               )}
@@ -222,7 +247,6 @@ export default function WarehouseCardPage() {
           </div>
         </div>
 
-        {/* ПРАВАЯ КОЛОНКА: Договор */}
         <div className="lg:col-span-3">
           <ContractBlock premises={warehouse} />
         </div>

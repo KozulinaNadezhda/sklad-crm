@@ -16,25 +16,36 @@ export default function WorkerForm({ isOpen, onClose }) {
     specialty: WORKER_SPECIALTIES[0],
     phone: '',
     login: '',
+    password: '123456', // По умолчанию
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    addWorker(formData);
-    toast.success('Сотрудник успешно добавлен');
-    onClose();
+    setIsSubmitting(true);
     
-    // Сброс
-    setFormData({
-      full_name: '',
-      specialty: WORKER_SPECIALTIES[0],
-      phone: '',
-      login: '',
-    });
+    try {
+      await addWorker(formData);
+      toast.success('Сотрудник и его аккаунт успешно созданы');
+      onClose();
+      
+      // Сброс
+      setFormData({
+        full_name: '',
+        specialty: WORKER_SPECIALTIES[0],
+        phone: '',
+        login: '',
+        password: '123456',
+      });
+    } catch {
+      // Ошибка обрабатывается в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -77,14 +88,23 @@ export default function WorkerForm({ isOpen, onClose }) {
           />
         </div>
 
+        <Input
+          label="Пароль для входа"
+          name="password"
+          type="text"
+          value={formData.password}
+          onChange={handleChange}
+          required
+        />
+
         <div className="bg-blue-50 text-blue-800 p-3 rounded-lg text-xs mt-2">
           <p className="font-semibold mb-1">Доступ в систему</p>
-          <p>Сотрудник сможет войти в личный кабинет по указанному номеру телефона или логину. Пароль по умолчанию: <strong>123456</strong>.</p>
+          <p>Сотрудник сможет войти в личный кабинет по указанному логину и паролю.</p>
         </div>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-6">
-          <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
-          <Button type="submit" variant="primary">Сохранить</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Отмена</Button>
+          <Button type="submit" variant="primary" isLoading={isSubmitting}>Сохранить</Button>
         </div>
       </form>
     </Modal>

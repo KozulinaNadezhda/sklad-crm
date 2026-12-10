@@ -18,42 +18,43 @@ const METER_ICONS = {
 
 function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
   const [currentValue, setCurrentValue] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const toast = useToast();
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setPhotoUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
+    if (file) setPhotoFile(file);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!currentValue) return;
-    setIsSubmitting(true);
     
-    onSubmit({
-      meter_id: meter.id,
-      date: new Date().toISOString().split('T')[0],
-      previous_value: lastAcceptedValue,
-      current_value: Number(currentValue),
-      photo_url: photoUrl || 'placeholder',
-    });
+    setIsSubmitting(true);
+    try {
+      await onSubmit({
+        meter_id: Number(meter.id),
+        date: new Date().toISOString().split('T')[0],
+        current_value: Number(currentValue),
+        photo_url: photoFile,
+      });
 
-    setCurrentValue('');
-    setPhotoUrl('');
-    setIsSubmitting(false);
+      setCurrentValue('');
+      setPhotoFile(null);
+      toast.success('Показания успешно отправлены управляющему');
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const unit = METER_TYPE_UNIT[meter.type] || '';
+  const isPending = lastReading?.status === READING_STATUS.PENDING;
+  const isRejected = lastReading?.status === READING_STATUS.REJECTED;
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-soft flex flex-col gap-4">
-      {/* Шапка карточки с flex-wrap */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-slate-50 rounded-lg shrink-0">
@@ -78,53 +79,72 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
         )}
       </div>
 
-      {lastReading?.status === READING_STATUS.REJECTED && (
-        <div className="bg-red-50 text-red-700 p-2.5 rounded-lg text-xs border border-red-100 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Отклонено: {lastReading.rejection_reason}</span>
+      {/* Состояние "На проверке" */}
+      {isPending && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex flex-col items-center justify-center text-center gap-1">
+          <Clock className="w-5 h-5 text-blue-500 mb-1" />
+          <p className="text-sm font-semibold text-blue-900">
+            Передано на проверку: {formatNumber(lastReading.current_value)} {unit}
+          </p>
+          <p className="text-xs text-blue-700">Показания находятся на рассмотрении диспетчера</p>
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end bg-slate-50 p-4 rounded-lg">
-        <div>
-          <span className="block text-xs text-slate-500 mb-1">Предыдущее</span>
-          <div className="font-medium text-slate-700 bg-white border border-slate-200 rounded px-3 py-1.5 text-sm">
-            {formatNumber(lastAcceptedValue)} <span className="text-xs text-slate-400">{unit}</span>
+      {/* Состояние "Отклонено" */}
+      {isRejected && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm">
+          <div className="flex items-start gap-2 text-red-800 mb-1">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p className="font-semibold">Показание отклонено (было введено: {formatNumber(lastReading.current_value)})</p>
           </div>
+          <p className="text-red-700 text-xs pl-6">Причина: {lastReading.rejection_reason}</p>
         </div>
-        <div>
-          <Input 
-            label="Текущее"
-            type="number"
-            value={currentValue}
-            onChange={(e) => setCurrentValue(e.target.value)}
-            placeholder="0"
-            className="bg-white"
-          />
-        </div>
-      </div>
+      )}
 
-      {/* Кнопки: flex-col на телефоне */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <label className="w-full sm:flex-1 cursor-pointer">
-          <div className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-2.5 text-sm transition-colors
-            ${photoUrl ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
-            {photoUrl ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-            {photoUrl ? 'Фото прикреплено' : 'Прикрепить фото'}
+      {/* Поле ввода (показываем, если не на проверке) */}
+      {!isPending && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end bg-slate-50 p-4 rounded-lg">
+            <div>
+              <span className="block text-xs text-slate-500 mb-1">Предыдущее</span>
+              <div className="font-medium text-slate-700 bg-white border border-slate-200 rounded px-3 py-1.5 text-sm">
+                {formatNumber(lastAcceptedValue)} <span className="text-xs text-slate-400">{unit}</span>
+              </div>
+            </div>
+            <div>
+              <Input 
+                label="Текущее"
+                type="number"
+                value={currentValue}
+                onChange={(e) => setCurrentValue(e.target.value)}
+                placeholder="Введите значение"
+                className="bg-white"
+              />
+            </div>
           </div>
-          <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
-        </label>
-        
-        <Button 
-          variant="primary" 
-          onClick={handleSubmit} 
-          disabled={!currentValue || isSubmitting}
-          isLoading={isSubmitting}
-          className="w-full sm:w-auto"
-        >
-          Отправить
-        </Button>
-      </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <label className="w-full sm:flex-1 cursor-pointer">
+              <div className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-2.5 text-sm transition-colors
+                ${photoFile ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
+                {photoFile ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                {photoFile ? 'Фото прикреплено' : 'Прикрепить фото'}
+              </div>
+              <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+            </label>
+            
+            <Button 
+              variant="primary" 
+              onClick={handleSubmit} 
+              disabled={!currentValue || isSubmitting}
+              isLoading={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              {isRejected ? 'Отправить исправленное' : 'Отправить'}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -132,25 +152,24 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
 export default function TenantMetersPage() {
   const { user } = useAuth();
   const { contracts, premises, meters, readings, addReading } = useAppContext();
-  const toast = useToast();
 
   const myPremisesIds = useMemo(() => {
     if (!user?.tenant_id) return [];
     return contracts
-      .filter(c => c.tenant_id === user.tenant_id && c.status === 'active')
+      .filter(c => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
       .map(c => c.premises_id);
   }, [contracts, user]);
 
   const groupedMeters = useMemo(() => {
     return myPremisesIds.map(pId => {
-      const premisesData = premises.find(p => p.id === pId);
-      const premisesMeters = meters.filter(m => m.premises_id === pId);
+      const premisesData = premises.find(p => String(p.id) === String(pId));
+      const premisesMeters = meters.filter(m => String(m.premises_id) === String(pId));
       
       return {
         premises: premisesData,
         meters: premisesMeters.map(meter => {
           const meterReadings = readings
-            .filter(r => r.meter_id === meter.id)
+            .filter(r => String(r.meter_id) === String(meter.id))
             .sort((a, b) => new Date(b.date) - new Date(a.date));
           
           const lastReading = meterReadings[0];
@@ -160,12 +179,17 @@ export default function TenantMetersPage() {
           return { meter, lastReading, lastAcceptedValue };
         })
       };
-    }).filter(group => group.meters.length > 0);
+    }).filter(group => group.premises && group.meters.length > 0);
   }, [myPremisesIds, premises, meters, readings]);
 
-  const handleSubmitReading = (data) => {
-    addReading({ ...data, tenant_id: user.tenant_id });
-    toast.success('Показания успешно отправлены управляющему');
+  const handleSubmitReading = async (data) => {
+    await addReading(data);
+  };
+
+  const getPremiseName = (premise) => {
+    if (!premise || !premise.number) return 'Бокс';
+    const num = String(premise.number);
+    return num.toLowerCase().includes('бокс') ? num : `Бокс ${num}`;
   };
 
   return (
@@ -181,7 +205,7 @@ export default function TenantMetersPage() {
             <div key={idx}>
               <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
                 <span className="w-2 h-6 bg-indigo-500 rounded-sm" />
-                Бокс {group.premises.number} · {group.premises.building}
+                {getPremiseName(group.premises)} · {group.premises.building}
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {group.meters.map(({ meter, lastReading, lastAcceptedValue }) => (

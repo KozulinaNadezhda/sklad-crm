@@ -5,8 +5,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatArea } from '../../utils/format';
 import { 
-  BUILDINGS, TEMP_MODES, TEMP_MODE_LABELS, PAGE_SIZE,
-  WAREHOUSE_STATUS
+  TEMP_MODES, TEMP_MODE_LABELS, PAGE_SIZE, WAREHOUSE_STATUS
 } from '../../utils/constants';
 import PnLSummary from '../../components/domain/PnLSummary';
 import WarehouseForm from '../../components/domain/WarehouseForm';
@@ -26,15 +25,25 @@ const STATUS_VARIANTS = {
 };
 
 export default function WarehousesPage() {
-  const { premises, activeComplex } = useAppContext();
+  const { premises, contracts, activeComplex, downloadSummaryReportPdf, downloadContractPdf } = useAppContext();
   const toast = useToast();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const [search, setSearch] = useState('');
   const [filterBuilding, setFilterBuilding] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterTemp, setFilterTemp] = useState('');
+
+  // Динамический список корпусов в зависимости от выбранного комплекса
+  const availableBuildings = useMemo(() => {
+    const filtered = activeComplex === 'Все комплексы' 
+      ? premises 
+      : premises.filter(p => p.complex === activeComplex);
+    
+    return ['Все корпуса', ...new Set(filtered.map(p => p.building).filter(Boolean))];
+  }, [premises, activeComplex]);
 
   const resetFilters = () => {
     setSearch('');
@@ -44,15 +53,30 @@ export default function WarehousesPage() {
     setPage(1);
   };
 
-  const handleDownloadPdf = () => {
-    toast.success(`Сводный отчёт по комплексу «${activeComplex}» сформирован за 0.3 сек и готов к скачиванию`);
+  const handleDownloadPdf = async () => {
+    setIsDownloading(true);
+    try {
+      await downloadSummaryReportPdf(activeComplex);
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handleContractPdf = async (premises) => {
+    const contractId = typeof premises.contract === 'object' ? premises.contract?.id : premises.contract;
+    if (!contractId) {
+      toast.error('У этого помещения нет договора');
+      return;
+    }
+    await downloadContractPdf(contractId, `contract-${contractId}.pdf`);
   };
 
   const filteredPremises = useMemo(() => {
     return premises.filter((p) => {
       if (activeComplex !== 'Все комплексы' && p.complex !== activeComplex) return false;
       if (search && !p.number.toLowerCase().includes(search.toLowerCase())) return false;
-      if (filterBuilding && p.building !== filterBuilding) return false;
+      // Обрабатываем "Все корпуса"
+      if (filterBuilding && filterBuilding !== 'Все корпуса' && p.building !== filterBuilding) return false;
       if (filterStatus && p.status !== filterStatus) return false;
       if (filterTemp && p.temp_mode !== filterTemp) return false;
       return true;
@@ -62,16 +86,67 @@ export default function WarehousesPage() {
   const totalPages = Math.ceil(filteredPremises.length / PAGE_SIZE);
   const currentPremises = filteredPremises.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  const renderContractColumn = (p) => {
+    if (p.status === 'Ремонт' || p.status === 'Аварийное') {
+      return <span className="text-slate-400 font-medium">—</span>;
+    }
+
+    const contractId = typeof p.contract === 'object' ? p.contract?.id : p.contract;
+    const contract = contractId ? contracts.find(c => String(c.id) === String(contractId)) : null;
+
+    if (p.status === 'Свободен' && !contract) {
+      return (
+        <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-md transition">
+          Оформить
+        </Link>
+      );
+    }
+
+    if (contract && (contract.status === 'draft' || contract.status === 'signing_scheduled')) {
+      const label = contract.status === 'draft' ? 'Черновик' : 'Встреча';
+      return (
+        <button 
+          onClick={() => handleContractPdf(p)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-600 hover:text-orange-800 bg-orange-50 px-2.5 py-1 rounded-md transition"
+        >
+          <FileText className="w-4 h-4" /> {label} · PDF
+        </button>
+      );
+    }
+
+    if (contract && contract.status === 'active') {
+      return (
+        <button 
+          onClick={() => handleContractPdf(p)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md transition"
+        >
+          <FileText className="w-4 h-4" /> PDF
+        </button>
+      );
+    }
+
+    return (
+      <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-md transition">
+        Оформить
+      </Link>
+    );
+  };
+
   return (
     <div className="animate-fade-in pb-10">
-      {/* Заголовок */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Складские помещения</h1>
           <p className="text-sm text-slate-500 mt-1">Реестр объектов, техническая паспортизация и аренда</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={handleDownloadPdf} className="w-full sm:w-auto justify-center">
+          <Button 
+            variant="secondary" 
+            icon={<Download className="w-4 h-4" />} 
+            onClick={handleDownloadPdf} 
+            isLoading={isDownloading}
+            className="w-full sm:w-auto justify-center"
+          >
             Скачать отчёт (PDF)
           </Button>
           <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setIsFormOpen(true)} className="w-full sm:w-auto justify-center">
@@ -82,7 +157,6 @@ export default function WarehousesPage() {
 
       <PnLSummary />
 
-      {/* Фильтры */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
         <div className="w-full lg:w-64">
           <Input 
@@ -93,12 +167,12 @@ export default function WarehousesPage() {
           />
         </div>
         
-        <div className="w-full lg:w-40">
+        <div className="w-full lg:w-48">
           <Select 
             placeholder="Все корпуса"
             value={filterBuilding}
             onChange={(e) => { setFilterBuilding(e.target.value); setPage(1); }}
-            options={BUILDINGS.map(b => ({ value: `Корпус ${b}`, label: `Корпус ${b}` }))}
+            options={availableBuildings.map(b => ({ value: b, label: b }))}
           />
         </div>
 
@@ -125,11 +199,8 @@ export default function WarehousesPage() {
         </Button>
       </div>
 
-      {/* Таблица и Карточки */}
       {currentPremises.length > 0 ? (
         <div className="flex flex-col gap-4">
-          
-          {/* Desktop Table */}
           <div className="hidden md:block">
             <Table>
               <TableHeader>
@@ -155,17 +226,7 @@ export default function WarehousesPage() {
                         {p.status}
                       </Badge>
                     </TableCell>
-                    <TableCell>
-                      {p.contract ? (
-                        <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-md transition">
-                          <FileText className="w-4 h-4" /> PDF
-                        </Link>
-                      ) : (
-                        <Link to={`/manager/warehouses/${p.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-md transition">
-                          Оформить
-                        </Link>
-                      )}
-                    </TableCell>
+                    <TableCell>{renderContractColumn(p)}</TableCell>
                     <TableCell className="text-right">
                       <Link to={`/manager/warehouses/${p.id}`}>
                         <Button variant="secondary" size="sm" icon={<ExternalLink className="w-3.5 h-3.5" />}>
@@ -179,7 +240,6 @@ export default function WarehousesPage() {
             </Table>
           </div>
 
-          {/* Mobile Cards */}
           <div className="md:hidden flex flex-col gap-3">
             {currentPremises.map(p => (
               <div key={p.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
@@ -207,19 +267,7 @@ export default function WarehousesPage() {
                 </div>
 
                 <div className="flex gap-2 pt-1">
-                  {p.contract ? (
-                    <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
-                      <Button variant="secondary" className="w-full justify-center" size="sm" icon={<FileText className="w-4 h-4" />}>
-                        PDF
-                      </Button>
-                    </Link>
-                  ) : (
-                    <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
-                      <Button variant="secondary" className="w-full justify-center" size="sm">
-                        Оформить
-                      </Button>
-                    </Link>
-                  )}
+                  {renderContractColumn(p)}
                   <Link to={`/manager/warehouses/${p.id}`} className="flex-1">
                     <Button variant="primary" className="w-full justify-center" size="sm" icon={<ExternalLink className="w-3.5 h-3.5" />}>
                       Открыть

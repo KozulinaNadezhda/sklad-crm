@@ -20,26 +20,35 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
     phone: '',
     email: '',
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const newId = addTenant(formData);
-    toast.success('Новый арендатор успешно добавлен');
+    setIsSubmitting(true);
     
-    if (onTenantAdded) {
-      onTenantAdded(newId);
+    try {
+      const newId = await addTenant(formData);
+      toast.success('Новый арендатор успешно добавлен');
+      
+      if (onTenantAdded) {
+        onTenantAdded(newId);
+      }
+      onClose();
+      
+      // Сброс формы
+      setFormData({
+        type: 'ООО', name: '', inn: '', kpp: '', legal_address: '',
+        contact_name: '', phone: '', email: '',
+      });
+    } catch {
+      // Ошибка обрабатывается в контексте
+    } finally {
+      setIsSubmitting(false);
     }
-    onClose();
-    
-    // Сброс формы
-    setFormData({
-      type: 'ООО', name: '', inn: '', kpp: '', legal_address: '',
-      contact_name: '', phone: '', email: '',
-    });
   };
 
   return (
@@ -113,8 +122,8 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
         />
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-6">
-          <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
-          <Button type="submit" variant="primary">Сохранить арендатора</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Отмена</Button>
+          <Button type="submit" variant="primary" isLoading={isSubmitting}>Сохранить арендатора</Button>
         </div>
       </form>
     </Modal>

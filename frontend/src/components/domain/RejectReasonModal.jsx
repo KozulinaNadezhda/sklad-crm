@@ -18,8 +18,9 @@ export default function RejectReasonModal({ isOpen, onClose, readingId }) {
   
   const [selectedReason, setSelectedReason] = useState('');
   const [customReason, setCustomReason] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const finalReason = selectedReason === 'custom' ? customReason : selectedReason;
     
@@ -28,13 +29,20 @@ export default function RejectReasonModal({ isOpen, onClose, readingId }) {
       return;
     }
 
-    rejectReading(readingId, finalReason);
-    toast.success('Показания отклонены');
-    
-    // Сброс
-    setSelectedReason('');
-    setCustomReason('');
-    onClose();
+    setIsSubmitting(true);
+    try {
+      await rejectReading(readingId, finalReason);
+      toast.success('Показания отклонены');
+      
+      // Сброс
+      setSelectedReason('');
+      setCustomReason('');
+      onClose();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -83,8 +91,8 @@ export default function RejectReasonModal({ isOpen, onClose, readingId }) {
         )}
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-4">
-          <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
-          <Button type="submit" variant="danger">Отклонить</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Отмена</Button>
+          <Button type="submit" variant="danger" isLoading={isSubmitting}>Отклонить</Button>
         </div>
       </form>
     </Modal>
