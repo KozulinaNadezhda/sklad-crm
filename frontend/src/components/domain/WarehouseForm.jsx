@@ -52,14 +52,14 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    
+
     // Обработка выбора "+ Новый комплекс"
     if (name === 'complex' && value === '__NEW__') {
       setIsNewComplex(true);
       setFormData(prev => ({ ...prev, complex: '', address: '' }));
       return;
     }
-    
+
     // Обработка выбора "+ Ввести другой корпус"
     if (name === 'building' && value === '__NEW__') {
       setIsNewBuilding(true);
@@ -69,7 +69,7 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
     setFormData(prev => {
       const updated = { ...prev, [name]: value };
-      
+
       // Автозаполнение адреса при выборе существующего комплекса
       if (name === 'complex' && value) {
         const match = premises.find(w => w.complex === value);
@@ -82,7 +82,7 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
+
     if (!formData.complex.trim() || !formData.building.trim() || !formData.number.trim()) {
       toast.error('Заполните обязательные поля (Комплекс, Корпус, Номер)');
       return;
@@ -94,7 +94,8 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
     setIsSubmitting(true);
     try {
-      const newPremisesId = await addWarehouse({
+      // addWarehouse возвращает объект созданного склада { id, number, ... }
+      const created = await addWarehouse({
         ...formData,
         complex: formData.complex.trim(),
         building: formData.building.startsWith('Корпус') ? formData.building.trim() : `Корпус ${formData.building.trim()}`,
@@ -104,9 +105,10 @@ export default function WarehouseForm({ isOpen, onClose }) {
         floor_load: Number(formData.floor_load),
       });
 
+      // Привязка счетчика к созданному складу
       if (hasMeter && meterData.serial_number) {
         await addMeter({
-          premises_id: newPremisesId,
+          premises_id: created.id,
           type: meterData.type,
           serial_number: meterData.serial_number,
         });
@@ -114,15 +116,23 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
       toast.success('Склад успешно добавлен');
       onClose();
-      
+
+      // Сброс формы
       setFormData({
-        complex: existingComplexes[0] || '', address: '', building: existingBuildings[0] || '', number: '',
-        area: '', ceiling_height: '', gate_height: '', floor_load: '', temp_mode: TEMP_MODES[0].value,
+        complex: existingComplexes[0] || '',
+        address: '',
+        building: existingBuildings[0] || '',
+        number: '',
+        area: '',
+        ceiling_height: '',
+        gate_height: '',
+        floor_load: '',
+        temp_mode: TEMP_MODES[0].value,
       });
       setHasMeter(false);
       setMeterData({ type: 'Электричество', serial_number: '' });
     } catch {
-      // Ошибка в контексте
+      // Ошибка обрабатывается в контексте (toast.error уже показан)
     } finally {
       setIsSubmitting(false);
     }
@@ -132,7 +142,7 @@ export default function WarehouseForm({ isOpen, onClose }) {
     <Modal isOpen={isOpen} onClose={onClose} title="Паспортизация нового склада" size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          
+
           {/* КОМПЛЕКС */}
           <div>
             {isNewComplex ? (
@@ -146,9 +156,9 @@ export default function WarehouseForm({ isOpen, onClose }) {
                   required
                 />
                 {existingComplexes.length > 0 && (
-                  <button 
-                    type="button" 
-                    onClick={() => setIsNewComplex(false)} 
+                  <button
+                    type="button"
+                    onClick={() => setIsNewComplex(false)}
                     className="text-xs text-indigo-600 hover:text-indigo-800 flex items-center gap-1 mt-1.5 font-medium"
                   >
                     <ArrowLeft className="w-3 h-3" /> Выбрать из списка
@@ -183,9 +193,9 @@ export default function WarehouseForm({ isOpen, onClose }) {
                   required
                 />
                 {existingBuildings.length > 0 && (
-                  <button 
-                    type="button" 
-                    onClick={() => setIsNewBuilding(false)} 
+                  <button
+                    type="button"
+                    onClick={() => setIsNewBuilding(false)}
                     className="text-xs text-indigo-600 hover:text-indigo-800 flex items-center gap-1 mt-1.5 font-medium"
                   >
                     <ArrowLeft className="w-3 h-3" /> Выбрать из списка
@@ -232,11 +242,11 @@ export default function WarehouseForm({ isOpen, onClose }) {
 
         <div className="pt-4 border-t border-slate-200">
           <label className="flex items-center gap-2 cursor-pointer mb-3">
-            <input 
-              type="checkbox" 
-              checked={hasMeter} 
+            <input
+              type="checkbox"
+              checked={hasMeter}
               onChange={(e) => setHasMeter(e.target.checked)}
-              className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500" 
+              className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
             />
             <span className="text-sm font-medium text-slate-700">Сразу привязать прибор учета (опционально)</span>
           </label>
@@ -253,12 +263,12 @@ export default function WarehouseForm({ isOpen, onClose }) {
                   { value: 'Отопление', label: 'Отопление' },
                 ]}
               />
-              <Input 
-                label="Серийный номер" 
-                value={meterData.serial_number} 
-                onChange={(e) => setMeterData({ ...meterData, serial_number: e.target.value })} 
-                placeholder="Э-123456" 
-                required={hasMeter} 
+              <Input
+                label="Серийный номер"
+                value={meterData.serial_number}
+                onChange={(e) => setMeterData({ ...meterData, serial_number: e.target.value })}
+                placeholder="Э-123456"
+                required={hasMeter}
               />
             </div>
           )}

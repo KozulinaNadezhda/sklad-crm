@@ -11,6 +11,12 @@ import { api } from '../api/client';
 
 const AppContext = createContext(null);
 
+const METER_UNITS = {
+  'Электричество': 'кВт·ч',
+  'Вода': 'м³',
+  'Отопление': 'Гкал',
+};
+
 export function AppProvider({ children }) {
   const { user, isDemoMode } = useAuth();
   const toast = useToast();
@@ -23,13 +29,11 @@ export function AppProvider({ children }) {
   const [requests, setRequests] = useState(initialRequests);
   const [workers, setWorkers] = useState(initialWorkers);
   const [serverPnl, setServerPnl] = useState({ income: 0, expenses: 0, profit: 0 });
-  
+
   const [activeComplex, setActiveComplex] = useState(ALL_COMPLEXES);
   const [isLoading, setIsLoading] = useState(false);
 
-  // ==========================================================================
-  // ЗАГРУЗКА ДАННЫХ (Строго по ролям)
-  // ==========================================================================
+  // ЗАГРУЗКА ДАННЫХ (строго по ролям)
   useEffect(() => {
     if (isDemoMode || !user) return;
 
@@ -45,7 +49,7 @@ export function AppProvider({ children }) {
             api.get('/api/workers'),
             api.get('/api/meters'),
             api.get('/api/readings'),
-            api.get('/api/requests')
+            api.get('/api/requests'),
           ]);
           if (!isMounted) return;
           setPremises(premisesData);
@@ -55,14 +59,13 @@ export function AppProvider({ children }) {
           setMeters(metersData);
           setReadings(readingsData);
           setRequests(requestsData);
-        } 
-        else if (user.role === 'tenant') {
+        } else if (user.role === 'tenant') {
           const [premisesData, contractsData, metersData, readingsData, requestsData] = await Promise.all([
             api.get('/api/premises'),
             api.get('/api/contracts'),
             api.get('/api/meters'),
             api.get('/api/readings'),
-            api.get('/api/requests')
+            api.get('/api/requests'),
           ]);
           if (!isMounted) return;
           setPremises(premisesData);
@@ -70,8 +73,7 @@ export function AppProvider({ children }) {
           setMeters(metersData);
           setReadings(readingsData);
           setRequests(requestsData);
-        } 
-        else if (user.role === 'worker') {
+        } else if (user.role === 'worker') {
           const requestsData = await api.get('/api/requests');
           if (!isMounted) return;
           setRequests(requestsData);
@@ -84,15 +86,10 @@ export function AppProvider({ children }) {
     };
 
     const timer = setTimeout(loadData, 0);
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
+    return () => { isMounted = false; clearTimeout(timer); };
   }, [user, isDemoMode]);
 
-  // ==========================================================================
-  // P&L (Только для управляющего)
-  // ==========================================================================
+  // P&L
   const refreshPnL = useCallback(async () => {
     if (isDemoMode || user?.role !== 'manager') return;
     try {
@@ -105,18 +102,26 @@ export function AppProvider({ children }) {
   }, [activeComplex, isDemoMode, user]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      refreshPnL();
-    }, 0);
+    const timer = setTimeout(() => { refreshPnL(); }, 0);
     return () => clearTimeout(timer);
   }, [refreshPnL]);
 
   const pnl = useMemo(() => {
     if (!isDemoMode) return serverPnl;
-    const income = contracts.filter((c) => c.status === 'active').reduce((sum, c) => sum + Number(c.rate_rub_month), 0);
-    const expenses = requests.filter((r) => r.repair_cost > 0).reduce((sum, r) => sum + Number(r.repair_cost), 0);
+    const activePremisesIds = new Set(
+      (activeComplex === ALL_COMPLEXES
+        ? premises
+        : premises.filter((p) => p.complex === activeComplex)
+      ).map((p) => String(p.id))
+    );
+    const income = contracts
+      .filter((c) => c.status === 'active' && activePremisesIds.has(String(c.premises_id)))
+      .reduce((sum, c) => sum + Number(c.rate_rub_month), 0);
+    const expenses = requests
+      .filter((r) => r.repair_cost > 0 && r.status !== 'Отменена' && activePremisesIds.has(String(r.premises_id)))
+      .reduce((sum, r) => sum + Number(r.repair_cost), 0);
     return { income, expenses, profit: income - expenses };
-  }, [contracts, requests, isDemoMode, serverPnl]);
+  }, [contracts, requests, premises, activeComplex, isDemoMode, serverPnl]);
 
   const resetData = () => {
     if (isDemoMode && window.confirm('Вы уверены, что хотите сбросить все данные до исходных?')) {
@@ -130,26 +135,18 @@ export function AppProvider({ children }) {
     }
   };
 
-  // МЕТОДЫ УПРАВЛЯЮЩЕГО
+  // === ПОМЕЩЕНИЯ ===
   const addWarehouse = async (warehouseData) => {
     if (isDemoMode) {
       const newId = `p${Date.now()}`;
       const newWarehouse = { ...warehouseData, id: newId, status: 'Свободен', contract: null };
       setPremises((prev) => [...prev, newWarehouse]);
-      return newId;
+      return newWarehouse;
     }
     try {
       const res = await api.post('/api/premises', warehouseData);
       setPremises((prev) => [...prev, res]);
-      
-      if (warehouseData.meter_type && warehouseData.meter_serial) {
-        await api.post('/api/meters', {
-          premises_id: Number(res.id),
-          type: warehouseData.meter_type,
-          serial_number: warehouseData.meter_serial
-        });
-      }
-      return res.id;
+      return res;
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -173,24 +170,36 @@ export function AppProvider({ children }) {
   const addMeter = async (meterData) => {
     if (isDemoMode) {
       const newId = `m${Date.now()}`;
-      setMeters((prev) => [...prev, { ...meterData, id: newId }]);
-      return newId;
+      const newMeter = {
+        ...meterData,
+        id: newId,
+        unit: METER_UNITS[meterData.type] || '',
+      };
+      setMeters((prev) => [...prev, newMeter]);
+      return newMeter;
     }
     try {
       const payload = { ...meterData, premises_id: Number(meterData.premises_id) };
       const res = await api.post('/api/meters', payload);
       setMeters((prev) => [...prev, res]);
-      return res.id;
+      return res;
     } catch (error) {
       toast.error(error.message);
       throw error;
     }
   };
 
+  // === КОНТРАГЕНТЫ ===
   const addTenant = async (tenantData) => {
     if (isDemoMode) {
       const newId = `t${Date.now()}`;
-      const newTenant = { ...tenantData, id: newId, reliability_status: 'Благонадежный / Рекомендован', debt_amount: 0, rental_history: [] };
+      const newTenant = {
+        ...tenantData,
+        id: newId,
+        reliability_status: 'Благонадежный / Рекомендован',
+        debt_amount: 0,
+        rental_history: [],
+      };
       setTenants((prev) => [...prev, newTenant]);
       return newId;
     }
@@ -218,23 +227,41 @@ export function AppProvider({ children }) {
     }
   };
 
+  // === ДОГОВОРЫ ===
   const createContract = async (contractData) => {
     if (isDemoMode) {
       const newId = `c${Date.now()}`;
-      const newContract = { ...contractData, id: newId, status: 'draft', meeting_date: null, signed_scan_name: null };
-      setContracts((prev) => [...prev, newContract]);
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(contractData.premises_id) ? { ...p, contract: newId } : p)));
+      let generatedNumber = contractData.number;
+      setContracts((prev) => {
+        if (!generatedNumber) {
+          generatedNumber = `Д-2026/${String(prev.length + 1).padStart(2, '0')}`;
+        }
+        const newContract = {
+          ...contractData,
+          id: newId,
+          number: generatedNumber,
+          status: contractData.status || 'draft',
+          meeting_date: contractData.meeting_date || null,
+          signed_scan_name: contractData.signed_scan_name || null,
+        };
+        return [...prev, newContract];
+      });
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(contractData.premises_id) ? { ...p, contract: newId } : p
+      )));
       return newId;
     }
     try {
-      const payload = { 
-        ...contractData, 
-        premises_id: Number(contractData.premises_id), 
-        tenant_id: Number(contractData.tenant_id) 
+      const payload = {
+        ...contractData,
+        premises_id: Number(contractData.premises_id),
+        tenant_id: Number(contractData.tenant_id),
       };
       const res = await api.post('/api/contracts', payload);
       setContracts((prev) => [...prev, res]);
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(res.premises_id) ? { ...p, contract: res.id } : p)));
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(res.premises_id) ? { ...p, contract: res.id } : p
+      )));
       return res.id;
     } catch (error) {
       toast.error(error.message);
@@ -244,7 +271,9 @@ export function AppProvider({ children }) {
 
   const scheduleMeeting = async (contractId, dateTime) => {
     if (isDemoMode) {
-      setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? { ...c, status: 'signing_scheduled', meeting_date: dateTime } : c)));
+      setContracts((prev) => prev.map((c) => (
+        String(c.id) === String(contractId) ? { ...c, status: 'signing_scheduled', meeting_date: dateTime } : c
+      )));
       return;
     }
     try {
@@ -258,7 +287,9 @@ export function AppProvider({ children }) {
 
   const uploadScan = async (contractId, file) => {
     if (isDemoMode) {
-      setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? { ...c, signed_scan_name: file.name } : c)));
+      setContracts((prev) => prev.map((c) => (
+        String(c.id) === String(contractId) ? { ...c, signed_scan_name: file.name } : c
+      )));
       return;
     }
     try {
@@ -274,11 +305,25 @@ export function AppProvider({ children }) {
 
   const activateContract = async (contractId, premisesId, tenantId, dateFrom) => {
     if (isDemoMode) {
-      setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? { ...c, status: 'active' } : c)));
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(premisesId) ? { ...p, status: 'Занят' } : p)));
+      setContracts((prev) => prev.map((c) => (
+        String(c.id) === String(contractId) ? { ...c, status: 'active' } : c
+      )));
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(premisesId) ? { ...p, status: 'Занят', contract: contractId } : p
+      )));
       setTenants((prev) => prev.map((t) => {
         if (String(t.id) === String(tenantId)) {
-          return { ...t, rental_history: [...t.rental_history, { premises_id: premisesId, date_from: dateFrom, date_to: null }] };
+          const alreadyHasOpen = (t.rental_history || []).some(
+            (h) => String(h.premises_id) === String(premisesId) && !h.date_to
+          );
+          if (alreadyHasOpen) return t;
+          return {
+            ...t,
+            rental_history: [
+              ...(t.rental_history || []),
+              { premises_id: premisesId, date_from: dateFrom, date_to: null },
+            ],
+          };
         }
         return t;
       }));
@@ -287,7 +332,14 @@ export function AppProvider({ children }) {
     try {
       const res = await api.post(`/api/contracts/${contractId}/activate`);
       setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? res : c)));
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(premisesId) ? { ...p, status: 'Занят' } : p)));
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(premisesId) ? { ...p, status: 'Занят', contract: contractId } : p
+      )));
+      refreshPnL();
+      if (user?.role === 'manager') {
+        const updatedTenants = await api.get('/api/tenants');
+        setTenants(updatedTenants);
+      }
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -296,11 +348,19 @@ export function AppProvider({ children }) {
 
   const terminateContract = async (contractId, premisesId, tenantId) => {
     if (isDemoMode) {
-      setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? { ...c, status: 'terminated' } : c)));
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p)));
+      setContracts((prev) => prev.map((c) => (
+        String(c.id) === String(contractId) ? { ...c, status: 'terminated' } : c
+      )));
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p
+      )));
       setTenants((prev) => prev.map((t) => {
         if (String(t.id) === String(tenantId)) {
-          const updatedHistory = t.rental_history.map((h) => (String(h.premises_id) === String(premisesId) && !h.date_to ? { ...h, date_to: new Date().toISOString().split('T')[0] } : h));
+          const updatedHistory = (t.rental_history || []).map((h) => (
+            String(h.premises_id) === String(premisesId) && !h.date_to
+              ? { ...h, date_to: new Date().toISOString().split('T')[0] }
+              : h
+          ));
           return { ...t, rental_history: updatedHistory };
         }
         return t;
@@ -310,7 +370,14 @@ export function AppProvider({ children }) {
     try {
       const res = await api.post(`/api/contracts/${contractId}/terminate`);
       setContracts((prev) => prev.map((c) => (String(c.id) === String(contractId) ? res : c)));
-      setPremises((prev) => prev.map((p) => (String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p)));
+      setPremises((prev) => prev.map((p) => (
+        String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p
+      )));
+      refreshPnL();
+      if (user?.role === 'manager') {
+        const updatedTenants = await api.get('/api/tenants');
+        setTenants(updatedTenants);
+      }
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -342,6 +409,7 @@ export function AppProvider({ children }) {
     }
   };
 
+  // === СОТРУДНИКИ ===
   const addWorker = async (workerData) => {
     if (isDemoMode) {
       const newId = `w${Date.now()}`;
@@ -353,7 +421,7 @@ export function AppProvider({ children }) {
         full_name: workerData.full_name,
         specialty: workerData.specialty,
         phone: workerData.phone,
-        is_active: true
+        is_active: true,
       });
       await api.post('/api/users', {
         username: workerData.login,
@@ -361,7 +429,7 @@ export function AppProvider({ children }) {
         role: 'worker',
         full_name: workerData.full_name,
         phone: workerData.phone,
-        worker_id: Number(workerRes.id)
+        worker_id: Number(workerRes.id),
       });
       const updatedWorkers = await api.get('/api/workers');
       setWorkers(updatedWorkers);
@@ -394,7 +462,7 @@ export function AppProvider({ children }) {
       return {
         inProgress: workerFromApi.in_progress || 0,
         completed: workerFromApi.completed || 0,
-        avgRating: workerFromApi.avg_rating || 0
+        avgRating: workerFromApi.avg_rating || 0,
       };
     }
     const workerRequests = requests.filter(r => String(r.worker_id) === String(workerId));
@@ -405,13 +473,36 @@ export function AppProvider({ children }) {
     return { inProgress, completed, avgRating };
   };
 
-  // ==========================================================================
-  // СЧЕТЧИКИ И ЗАЯВКИ
-  // ==========================================================================
+  // === СЧЁТЧИКИ ===
   const addReading = async (readingData) => {
     if (isDemoMode) {
+      const meterReadings = readings
+        .filter((r) => String(r.meter_id) === String(readingData.meter_id))
+        .sort((a, b) => new Date(b.date) - new Date(a.date));
+      const lastAccepted = meterReadings.find((r) => r.status === 'Принято');
+      const fallbackLast = meterReadings[0];
+      const previous_value = lastAccepted
+        ? Number(lastAccepted.current_value)
+        : (fallbackLast ? Number(fallbackLast.previous_value) : 0);
+
+      const meterObj = meters.find((m) => String(m.id) === String(readingData.meter_id));
+      const activeContract = meterObj
+        ? contracts.find((c) => String(c.premises_id) === String(meterObj.premises_id) && c.status === 'active')
+        : null;
+
       const newId = `r${Date.now()}`;
-      setReadings((prev) => [{ ...readingData, id: newId, status: 'Ожидает проверки', rejection_reason: null }, ...prev]);
+      const newReading = {
+        ...readingData,
+        id: newId,
+        current_value: Number(readingData.current_value),
+        date: readingData.date || new Date().toISOString().split('T')[0],
+        previous_value,
+        tenant_id: user?.tenant_id || readingData.tenant_id || activeContract?.tenant_id || null,
+        status: 'Ожидает проверки',
+        rejection_reason: null,
+        photo_url: readingData.photo_url instanceof File ? URL.createObjectURL(readingData.photo_url) : (readingData.photo_url || 'placeholder'),
+      };
+      setReadings((prev) => [newReading, ...prev]);
       return;
     }
     try {
@@ -423,8 +514,8 @@ export function AppProvider({ children }) {
       const payload = {
         meter_id: Number(readingData.meter_id),
         current_value: Number(readingData.current_value),
-        date: readingData.date,
-        photo_file_id
+        date: readingData.date || new Date().toISOString().split('T')[0],
+        photo_file_id,
       };
       const res = await api.post('/api/readings', payload);
       setReadings((prev) => [res, ...prev]);
@@ -462,10 +553,42 @@ export function AppProvider({ children }) {
     }
   };
 
+  // === ЗАЯВКИ ===
   const createRequest = async (requestData) => {
     if (isDemoMode) {
-      const newId = `req${Date.now()}`;
-      setRequests((prev) => [{ ...requestData, id: newId, status: requestData.status || 'В работе', repair_cost: null, created_at: new Date().toISOString() }, ...prev]);
+      const hasWorker = Boolean(requestData.worker_id);
+      const newStatus = hasWorker ? 'В работе' : 'Новая';
+      const photoVal = requestData.photo_url instanceof File
+        ? URL.createObjectURL(requestData.photo_url)
+        : (requestData.photo_url || null);
+
+      const prem = premises.find((p) => String(p.id) === String(requestData.premises_id));
+      const activeContract = contracts.find((c) => String(c.premises_id) === String(requestData.premises_id) && ['active', 'signing_scheduled'].includes(c.status));
+      const tenant = activeContract ? tenants.find((t) => String(t.id) === String(activeContract.tenant_id)) : null;
+      const authorName = requestData.created_by_name
+        || (user?.role === 'tenant' ? (user?.full_name || user?.name) : (tenant?.contact_name || tenant?.name || user?.full_name || user?.name || 'Управляющий'));
+
+      setRequests((prev) => {
+        const maxNum = prev.reduce((max, r) => {
+          const n = parseInt(String(r.id).replace(/\D/g, ''), 10);
+          return Number.isFinite(n) && n < 100000 ? Math.max(max, n) : max;
+        }, 0);
+        const newId = `req${maxNum + 1}`;
+        const newRequest = {
+          ...requestData,
+          id: newId,
+          premises_number: prem?.number || null,
+          status: newStatus,
+          repair_cost: null,
+          created_at: new Date().toISOString(),
+          created_by_name: authorName,
+          photo_url: photoVal,
+          result_photo_url: null,
+          worker_comment: null,
+          quality_rating: null,
+        };
+        return [newRequest, ...prev];
+      });
       return;
     }
     try {
@@ -481,7 +604,7 @@ export function AppProvider({ children }) {
         category: requestData.category,
         urgency: requestData.urgency,
         photo_file_id,
-        worker_id: requestData.worker_id ? Number(requestData.worker_id) : null
+        worker_id: requestData.worker_id ? Number(requestData.worker_id) : null,
       };
       const res = await api.post('/api/requests', payload);
       setRequests((prev) => [res, ...prev]);
@@ -521,9 +644,27 @@ export function AppProvider({ children }) {
     }
   };
 
+  const cancelRequest = async (requestId) => {
+    if (isDemoMode) {
+      setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? { ...r, status: 'Отменена' } : r)));
+      toast.success('Заявка отменена');
+      return;
+    }
+    try {
+      const res = await api.post(`/api/requests/${requestId}/cancel`);
+      setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? res : r)));
+      toast.success('Заявка отменена');
+    } catch (error) {
+      toast.error(error.message);
+      throw error;
+    }
+  };
+
   const assignWorkerToRequest = async (requestId, workerId) => {
     if (isDemoMode) {
-      setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? { ...r, worker_id: workerId, status: 'В работе' } : r)));
+      setRequests((prev) => prev.map((r) => (
+        String(r.id) === String(requestId) ? { ...r, worker_id: workerId, status: 'В работе' } : r
+      )));
       return;
     }
     try {
@@ -537,7 +678,9 @@ export function AppProvider({ children }) {
 
   const workerTakeRequest = async (requestId, workerId) => {
     if (isDemoMode) {
-      setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? { ...r, worker_id: workerId, status: 'В работе' } : r)));
+      setRequests((prev) => prev.map((r) => (
+        String(r.id) === String(requestId) ? { ...r, worker_id: workerId, status: 'В работе' } : r
+      )));
       return;
     }
     try {
@@ -551,7 +694,14 @@ export function AppProvider({ children }) {
 
   const workerSubmitResult = async (requestId, { result_photo_url, worker_comment }) => {
     if (isDemoMode) {
-      setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? { ...r, result_photo_url, worker_comment, status: 'На проверке' } : r)));
+      const safePhoto = result_photo_url instanceof File
+        ? URL.createObjectURL(result_photo_url)
+        : (result_photo_url || 'placeholder');
+      setRequests((prev) => prev.map((r) => (
+        String(r.id) === String(requestId)
+          ? { ...r, result_photo_url: safePhoto, worker_comment, status: 'На проверке' }
+          : r
+      )));
       return;
     }
     try {
@@ -562,10 +712,9 @@ export function AppProvider({ children }) {
       } else if (typeof result_photo_url === 'string' && result_photo_url.startsWith('/api/files/')) {
         result_photo_file_id = Number(result_photo_url.split('/').pop());
       }
-
-      const res = await api.post(`/api/requests/${requestId}/submit`, { 
-        result_photo_file_id, 
-        worker_comment 
+      const res = await api.post(`/api/requests/${requestId}/submit`, {
+        result_photo_file_id,
+        worker_comment,
       });
       setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? res : r)));
     } catch (error) {
@@ -590,10 +739,9 @@ export function AppProvider({ children }) {
         approved,
         quality_rating: quality_rating ? Number(quality_rating) : null,
         repair_cost: repair_cost ? Number(repair_cost) : null,
-        manager_comment
+        manager_comment,
       });
       setRequests((prev) => prev.map((r) => (String(r.id) === String(requestId) ? res : r)));
-      
       if (approved) {
         refreshPnL();
         const updatedWorkers = await api.get('/api/workers');
@@ -612,7 +760,7 @@ export function AppProvider({ children }) {
     createContract, scheduleMeeting, uploadScan, activateContract, terminateContract,
     downloadContractPdf, downloadSummaryReportPdf,
     addMeter, addReading, acceptReading, rejectReading,
-    createRequest, updateRequestCost, completeRequest,
+    createRequest, updateRequestCost, completeRequest, cancelRequest,
     addWorker, toggleWorkerActive, assignWorkerToRequest, workerTakeRequest, workerSubmitResult, managerReviewRequest,
     getWorkerStats, resetData,
   };

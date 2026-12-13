@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit2, Check, X, Plus, Box, Gauge, Loader2 } from 'lucide-react';
+import { ArrowLeft, Edit2, Check, X, Plus, Box, Gauge, Loader2, Wrench } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatArea } from '../../utils/format';
@@ -22,7 +22,6 @@ export default function WarehouseCardPage() {
   const { premises, meters, updateWarehouse, addMeter, isLoading } = useAppContext();
   const toast = useToast();
 
-  // Безопасное сравнение ID
   const warehouse = premises.find(p => String(p.id) === String(id));
 
   const [isEditing, setIsEditing] = useState(false);
@@ -52,8 +51,7 @@ export default function WarehouseCardPage() {
     );
   }
 
-  // Безопасное сравнение ID счетчиков
-  const warehouseMeters = meters.filter(m => String(m.premises_id) === String(id));
+  const warehouseMeters = meters.filter(m => String(m.premises_id) === String(warehouse.id));
 
   const handleEditClick = () => {
     setEditData({
@@ -69,7 +67,7 @@ export default function WarehouseCardPage() {
   const handleSave = async () => {
     setIsSubmitting(true);
     try {
-      await updateWarehouse(Number(id), {
+      await updateWarehouse(warehouse.id, { // ← используем warehouse.id, не Number(id)
         area: Number(editData.area),
         ceiling_height: Number(editData.ceiling_height),
         gate_height: Number(editData.gate_height),
@@ -88,13 +86,26 @@ export default function WarehouseCardPage() {
   const handleAddMeter = async (e) => {
     e.preventDefault();
     if (!newMeter.serial_number) return;
-    
+
     setIsSubmitting(true);
     try {
-      await addMeter({ ...newMeter, premises_id: Number(id) });
+      await addMeter({ ...newMeter, premises_id: warehouse.id }); // ← warehouse.id, не Number(id)
       setIsAddingMeter(false);
       setNewMeter({ type: 'Электричество', serial_number: '' });
       toast.success('Прибор учета привязан');
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleReturnToFree = async () => {
+    if (!window.confirm('Вернуть помещение в статус «Свободен»?')) return;
+    setIsSubmitting(true);
+    try {
+      await updateWarehouse(warehouse.id, { status: 'Свободен' });
+      toast.success('Склад переведен в статус «Свободен»');
     } catch {
       // Ошибка в контексте
     } finally {
@@ -116,13 +127,19 @@ export default function WarehouseCardPage() {
             <p className="text-sm text-slate-500 mt-1">{warehouse.complex}</p>
           </div>
         </div>
-        <Badge variant={STATUS_VARIANTS[warehouse.status] || 'neutral'} className="text-xs sm:text-sm px-3 py-1 shrink-0">
-          {warehouse.status}
-        </Badge>
+        <div className="flex items-center gap-2 shrink-0">
+          <Badge variant={STATUS_VARIANTS[warehouse.status] || 'neutral'} className="text-xs sm:text-sm px-3 py-1">
+            {warehouse.status}
+          </Badge>
+          {warehouse.status === 'Ремонт' && (
+            <Button variant="primary" size="sm" icon={<Wrench className="w-4 h-4" />} onClick={handleReturnToFree} isLoading={isSubmitting}>
+              Вернуть в «Свободен»
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        
         <div className="lg:col-span-2 bg-slate-900 text-white rounded-xl shadow-card overflow-hidden flex flex-col">
           <div className="p-4 sm:p-6 border-b border-slate-800 flex justify-between items-center">
             <h2 className="text-base sm:text-lg font-semibold flex items-center gap-2">
@@ -205,7 +222,7 @@ export default function WarehouseCardPage() {
                   </button>
                 )}
               </div>
-              
+
               {warehouseMeters.length === 0 && !isAddingMeter ? (
                 <p className="text-xs text-slate-500 italic">Нет привязанных счетчиков</p>
               ) : (
@@ -221,8 +238,8 @@ export default function WarehouseCardPage() {
 
               {isAddingMeter && (
                 <form onSubmit={handleAddMeter} className="mt-3 space-y-2 bg-slate-800 p-3 rounded-lg animate-fade-in">
-                  <select 
-                    value={newMeter.type} 
+                  <select
+                    value={newMeter.type}
                     onChange={(e) => setNewMeter({...newMeter, type: e.target.value})}
                     className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
                   >
@@ -230,8 +247,8 @@ export default function WarehouseCardPage() {
                     <option value="Вода">Вода</option>
                     <option value="Отопление">Отопление</option>
                   </select>
-                  <input 
-                    placeholder="Серийный номер" 
+                  <input
+                    placeholder="Серийный номер"
                     value={newMeter.serial_number}
                     onChange={(e) => setNewMeter({...newMeter, serial_number: e.target.value})}
                     className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-indigo-500"

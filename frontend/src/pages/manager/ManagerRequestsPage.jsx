@@ -2,8 +2,8 @@ import { useState, useMemo } from 'react';
 import { Plus, Search, RotateCcw, Star, HardHat } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { formatMoney, formatDate } from '../../utils/format';
-import { 
-  REQUEST_STATUS, URGENCY, URGENCY_LABELS, PAGE_SIZE, REQUEST_CATEGORIES 
+import {
+  REQUEST_STATUS, URGENCY, URGENCY_LABELS, PAGE_SIZE, REQUEST_CATEGORIES,
 } from '../../utils/constants';
 import CreateRequestModal from '../../components/domain/CreateRequestModal';
 import RequestModal from '../../components/domain/RequestModal';
@@ -19,6 +19,22 @@ const URGENCY_VARIANTS = {
   [URGENCY.EMERGENCY]: 'danger',
   [URGENCY.URGENT]: 'warning',
   [URGENCY.PLANNED]: 'neutral',
+};
+
+const STATUS_VARIANTS = {
+  [REQUEST_STATUS.NEW]: 'info',
+  [REQUEST_STATUS.IN_PROGRESS]: 'warning',
+  [REQUEST_STATUS.CHECKING]: 'primary',
+  [REQUEST_STATUS.COMPLETED]: 'success',
+  [REQUEST_STATUS.CANCELLED]: 'neutral',
+};
+
+const STATUS_ORDER = {
+  [REQUEST_STATUS.NEW]: 0,
+  [REQUEST_STATUS.CHECKING]: 1,
+  [REQUEST_STATUS.IN_PROGRESS]: 2,
+  [REQUEST_STATUS.COMPLETED]: 3,
+  [REQUEST_STATUS.CANCELLED]: 4,
 };
 
 export default function ManagerRequestsPage() {
@@ -42,25 +58,37 @@ export default function ManagerRequestsPage() {
   };
 
   const enrichedRequests = useMemo(() => {
-    return requests.map(r => {
-      const p = premises.find(pr => String(pr.id) === String(r.premises_id)) || {};
-      const contract = contracts.find(c => String(c.premises_id) === String(p.id) && c.status === 'active');
-      const tenant = contract ? tenants.find(t => String(t.id) === String(contract.tenant_id)) : null;
-      const worker = workers.find(w => String(w.id) === String(r.worker_id));
-      
+    return requests.map((r) => {
+      const p = premises.find((pr) => String(pr.id) === String(r.premises_id)) || {};
+      const contract = contracts.find(
+        (c) => String(c.premises_id) === String(p.id) && ['active', 'signing_scheduled'].includes(c.status)
+      );
+      const tenant = contract ? tenants.find((t) => String(t.id) === String(contract.tenant_id)) : null;
+      const worker = workers.find((w) => String(w.id) === String(r.worker_id));
+
       return { request: r, premises: p, tenant, worker };
-    }).filter(item => {
+    }).filter((item) => {
       if (activeComplex !== 'Все комплексы' && item.premises.complex !== activeComplex) return false;
-      if (search && !item.request.title.toLowerCase().includes(search.toLowerCase()) && !String(item.request.id).includes(search)) return false;
+      if (search && !item.request.title.toLowerCase().includes(search.toLowerCase()) && !String(item.request.id).toLowerCase().includes(search.toLowerCase())) return false;
       if (filterStatus && item.request.status !== filterStatus) return false;
       if (filterUrgency && item.request.urgency !== filterUrgency) return false;
       if (filterCategory && item.request.category !== filterCategory) return false;
       return true;
-    }).sort((a, b) => new Date(b.request.created_at) - new Date(a.request.created_at));
+    }).sort((a, b) => {
+      const orderA = STATUS_ORDER[a.request.status] ?? 99;
+      const orderB = STATUS_ORDER[b.request.status] ?? 99;
+      if (orderA !== orderB) return orderA - orderB;
+      return new Date(b.request.created_at) - new Date(a.request.created_at);
+    });
   }, [requests, premises, contracts, tenants, workers, activeComplex, search, filterStatus, filterUrgency, filterCategory]);
 
   const totalPages = Math.ceil(enrichedRequests.length / PAGE_SIZE);
   const currentRequests = enrichedRequests.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const formatPremiseTitle = (p) => {
+    if (!p?.number) return '—';
+    return String(p.number).toLowerCase().includes('бокс') ? p.number : `Бокс ${p.number}`;
+  };
 
   return (
     <div className="animate-fade-in pb-10">
@@ -76,8 +104,8 @@ export default function ManagerRequestsPage() {
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
         <div className="w-full lg:w-56">
-          <Input 
-            placeholder="Поиск по теме или ID..." 
+          <Input
+            placeholder="Поиск по теме или ID..."
             icon={<Search className="w-4 h-4" />}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -85,29 +113,29 @@ export default function ManagerRequestsPage() {
         </div>
 
         <div className="w-full lg:w-44">
-          <Select 
+          <Select
             placeholder="Все статусы"
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
-            options={Object.values(REQUEST_STATUS).map(s => ({ value: s, label: s }))}
+            options={Object.values(REQUEST_STATUS).map((s) => ({ value: s, label: s }))}
           />
         </div>
 
         <div className="w-full lg:w-48">
-          <Select 
+          <Select
             placeholder="Все категории"
             value={filterCategory}
             onChange={(e) => { setFilterCategory(e.target.value); setPage(1); }}
-            options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+            options={REQUEST_CATEGORIES.map((c) => ({ value: c, label: c }))}
           />
         </div>
 
         <div className="w-full lg:w-44">
-          <Select 
+          <Select
             placeholder="Вся срочность"
             value={filterUrgency}
             onChange={(e) => { setFilterUrgency(e.target.value); setPage(1); }}
-            options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
+            options={Object.values(URGENCY).map((u) => ({ value: u, label: URGENCY_LABELS[u] }))}
           />
         </div>
 
@@ -133,15 +161,15 @@ export default function ManagerRequestsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {currentRequests.map(({ request, premises, worker }) => (
-                  <TableRow key={request.id}>
+                {currentRequests.map(({ request, premises: p, worker }) => (
+                  <TableRow key={request.id} className={request.status === REQUEST_STATUS.CANCELLED ? 'opacity-60' : ''}>
                     <TableCell>
                       <div className="font-semibold text-slate-900">{request.id}</div>
                       <div className="text-xs text-slate-500">{formatDate(request.created_at)}</div>
                     </TableCell>
                     <TableCell>
-                      <div className="font-medium text-slate-900">{premises.number || '—'}</div>
-                      <div className="text-xs text-slate-500">{premises.building}</div>
+                      <div className="font-medium text-slate-900">{p.number || request.premises_number || '—'}</div>
+                      <div className="text-xs text-slate-500">{p.building || '—'}</div>
                     </TableCell>
                     <TableCell>
                       <div className="font-medium text-slate-900 truncate max-w-[200px]" title={request.title}>
@@ -174,10 +202,7 @@ export default function ManagerRequestsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start gap-1">
-                        <Badge variant={
-                          request.status === REQUEST_STATUS.COMPLETED ? 'success' : 
-                          request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning'
-                        }>
+                        <Badge variant={STATUS_VARIANTS[request.status] || 'neutral'}>
                           {request.status}
                         </Badge>
                         {request.status === REQUEST_STATUS.COMPLETED && request.quality_rating && (
@@ -201,8 +226,8 @@ export default function ManagerRequestsPage() {
           </div>
 
           <div className="md:hidden flex flex-col gap-3">
-            {currentRequests.map(({ request, premises, worker }) => (
-              <div key={request.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
+            {currentRequests.map(({ request, premises: p, worker }) => (
+              <div key={request.id} className={`bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3 ${request.status === REQUEST_STATUS.CANCELLED ? 'opacity-60' : ''}`}>
                 <div className="flex justify-between items-start">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
@@ -210,13 +235,10 @@ export default function ManagerRequestsPage() {
                       <span className="text-xs text-slate-400">{formatDate(request.created_at)}</span>
                     </div>
                     <h3 className="font-semibold text-slate-900 leading-tight">{request.title}</h3>
-                    <p className="text-xs text-slate-500 mt-1">Бокс {premises.number} ({premises.building})</p>
+                    <p className="text-xs text-slate-500 mt-1">{formatPremiseTitle(p)} ({p.building || '—'})</p>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <Badge variant={
-                      request.status === REQUEST_STATUS.COMPLETED ? 'success' : 
-                      request.status === REQUEST_STATUS.CHECKING ? 'info' : 'warning'
-                    } className="text-[10px]">
+                    <Badge variant={STATUS_VARIANTS[request.status] || 'neutral'} className="text-[10px]">
                       {request.status}
                     </Badge>
                     {request.status === REQUEST_STATUS.COMPLETED && request.quality_rating && (
@@ -226,7 +248,7 @@ export default function ManagerRequestsPage() {
                     )}
                   </div>
                 </div>
-                
+
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   <Badge variant="primary" className="text-[10px] px-1.5 py-0">{request.category || '—'}</Badge>
                   <Badge variant={URGENCY_VARIANTS[request.urgency] || 'neutral'} className="text-[10px] px-1.5 py-0">{request.urgency}</Badge>
@@ -262,22 +284,22 @@ export default function ManagerRequestsPage() {
           </div>
         </div>
       ) : (
-        <EmptyState 
-          title="Заявок не найдено" 
+        <EmptyState
+          title="Заявок не найдено"
           description="По вашему запросу нет активных или завершенных заявок."
           action={<Button onClick={resetFilters} variant="secondary">Сбросить фильтры</Button>}
         />
       )}
 
       <CreateRequestModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
-      
-      <RequestModal 
+
+      <RequestModal
         key={selectedRequest?.id}
-        isOpen={!!selectedRequest} 
-        onClose={() => setSelectedRequest(null)} 
+        isOpen={!!selectedRequest}
+        onClose={() => setSelectedRequest(null)}
         request={selectedRequest}
-        premises={premises.find(p => String(p.id) === String(selectedRequest?.premises_id))}
-        tenant={selectedRequest ? enrichedRequests.find(e => String(e.request.id) === String(selectedRequest.id))?.tenant : null}
+        premises={premises.find((p) => String(p.id) === String(selectedRequest?.premises_id))}
+        tenant={selectedRequest ? enrichedRequests.find((e) => String(e.request.id) === String(selectedRequest.id))?.tenant : null}
       />
     </div>
   );

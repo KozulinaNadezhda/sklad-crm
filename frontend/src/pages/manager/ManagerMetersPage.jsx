@@ -3,8 +3,8 @@ import { Eye, Check, X, Zap, Droplet, Flame, Search } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatNumber, formatDate } from '../../utils/format';
-import { 
-  READING_STATUS, METER_TYPE, METER_TYPE_UNIT, PAGE_SIZE 
+import {
+  READING_STATUS, METER_TYPE, METER_TYPE_UNIT, PAGE_SIZE,
 } from '../../utils/constants';
 import MeterPhotoModal from '../../components/domain/MeterPhotoModal';
 import RejectReasonModal from '../../components/domain/RejectReasonModal';
@@ -50,35 +50,35 @@ export default function ManagerMetersPage() {
   };
 
   const pendingCount = useMemo(() => {
-    return readings.filter(r => r.status === READING_STATUS.PENDING).length;
+    return readings.filter((r) => r.status === READING_STATUS.PENDING).length;
   }, [readings]);
 
   const enrichedReadings = useMemo(() => {
-    return readings.map(r => {
-      const meter = meters.find(m => String(m.id) === String(r.meter_id)) || {};
-      const p = premises.find(pr => String(pr.id) === String(meter.premises_id)) || {};
-      
-      let tenant = tenants.find(t => String(t.id) === String(r.tenant_id));
-      
+    return readings.map((r) => {
+      const meter = meters.find((m) => String(m.id) === String(r.meter_id)) || {};
+      const p = premises.find((pr) => String(pr.id) === String(meter.premises_id)) || {};
+
+      let tenant = tenants.find((t) => String(t.id) === String(r.tenant_id));
+
       if (!tenant && p.id) {
-        const activeContract = contracts.find(c => String(c.premises_id) === String(p.id) && c.status === 'active');
+        const activeContract = contracts.find(
+          (c) => String(c.premises_id) === String(p.id) && ['active', 'signing_scheduled'].includes(c.status)
+        );
         if (activeContract) {
-          tenant = tenants.find(t => String(t.id) === String(activeContract.tenant_id));
+          tenant = tenants.find((t) => String(t.id) === String(activeContract.tenant_id));
         }
       }
       tenant = tenant || {};
-      
+
       return { reading: r, meter, premises: p, tenant };
-    }).filter(item => {
+    }).filter((item) => {
       if (activeTab === 'pending' && item.reading.status !== READING_STATUS.PENDING) return false;
-      
       if (activeComplex !== 'Все комплексы' && item.premises.complex !== activeComplex) return false;
       if (search && !item.premises.number?.toLowerCase().includes(search.toLowerCase())) return false;
       if (filterStatus && item.reading.status !== filterStatus) return false;
       if (filterType && item.meter.type !== filterType) return false;
-      
       return true;
-    }).sort((a, b) => new Date(b.reading.date) - new Date(a.reading.date)); // Свежие наверху
+    }).sort((a, b) => new Date(b.reading.date) - new Date(a.reading.date));
   }, [readings, meters, premises, tenants, contracts, activeComplex, activeTab, search, filterStatus, filterType]);
 
   const totalPages = Math.ceil(enrichedReadings.length / PAGE_SIZE);
@@ -100,6 +100,11 @@ export default function ManagerMetersPage() {
   const handleRejectClick = (reading) => {
     setSelectedReading(null);
     setRejectId(reading.id);
+  };
+
+  const formatPremiseTitle = (p) => {
+    if (!p?.number) return '—';
+    return String(p.number).toLowerCase().includes('бокс') ? p.number : `Бокс ${p.number}`;
   };
 
   return (
@@ -132,8 +137,8 @@ export default function ManagerMetersPage() {
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
         <div className="w-full lg:w-56">
-          <Input 
-            placeholder="Поиск по номеру..." 
+          <Input
+            placeholder="Поиск по номеру..."
             icon={<Search className="w-4 h-4" />}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -141,20 +146,20 @@ export default function ManagerMetersPage() {
         </div>
 
         <div className="w-full lg:w-44">
-          <Select 
+          <Select
             placeholder="Все статусы"
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
-            options={Object.values(READING_STATUS).map(s => ({ value: s, label: s }))}
+            options={Object.values(READING_STATUS).map((s) => ({ value: s, label: s }))}
           />
         </div>
 
         <div className="w-full lg:w-48">
-          <Select 
+          <Select
             placeholder="Все приборы"
             value={filterType}
             onChange={(e) => { setFilterType(e.target.value); setPage(1); }}
-            options={Object.values(METER_TYPE).map(t => ({ value: t, label: t }))}
+            options={Object.values(METER_TYPE).map((t) => ({ value: t, label: t }))}
           />
         </div>
 
@@ -165,7 +170,6 @@ export default function ManagerMetersPage() {
 
       {currentReadings.length > 0 ? (
         <div className="flex flex-col gap-4">
-          {/* Desktop Table */}
           <div className="hidden md:block">
             <Table>
               <TableHeader>
@@ -182,7 +186,7 @@ export default function ManagerMetersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {currentReadings.map(({ reading, meter, premises, tenant }) => {
+                {currentReadings.map(({ reading, meter, premises: p, tenant }) => {
                   const unit = METER_TYPE_UNIT[meter.type] || '';
                   const diff = Number(reading.current_value) - Number(reading.previous_value);
 
@@ -192,16 +196,16 @@ export default function ManagerMetersPage() {
                         {formatDate(reading.date)}
                       </TableCell>
                       <TableCell>
-                        <div className="font-semibold text-slate-900">{premises.number || '—'}</div>
-                        <div className="text-xs text-slate-500">{premises.building}</div>
+                        <div className="font-semibold text-slate-900">{p.number || '—'}</div>
+                        <div className="text-xs text-slate-500">{p.building || '—'}</div>
                       </TableCell>
                       <TableCell className="text-sm text-slate-700">{tenant.name || '—'}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
                           {METER_ICONS[meter.type]}
                           <div>
-                            <div className="font-medium text-slate-900">{meter.type}</div>
-                            <div className="text-xs font-mono text-slate-500">{meter.serial_number}</div>
+                            <div className="font-medium text-slate-900">{meter.type || '—'}</div>
+                            <div className="text-xs font-mono text-slate-500">{meter.serial_number || '—'}</div>
                           </div>
                         </div>
                       </TableCell>
@@ -212,12 +216,14 @@ export default function ManagerMetersPage() {
                         <div className="font-medium text-slate-900">
                           {formatNumber(reading.current_value)} <span className="text-xs text-slate-500">{unit}</span>
                         </div>
-                        <div className="text-xs text-indigo-600 font-medium">+{formatNumber(diff)}</div>
+                        <div className="text-xs text-indigo-600 font-medium">
+                          {diff >= 0 ? `+${formatNumber(diff)}` : formatNumber(diff)}
+                        </div>
                       </TableCell>
                       <TableCell className="text-center">
                         {reading.photo_url ? (
-                          <button 
-                            onClick={() => setSelectedReading({ reading, meter, premises, tenant })}
+                          <button
+                            onClick={() => setSelectedReading({ reading, meter, premises: p, tenant })}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-md hover:bg-indigo-100 transition"
                           >
                             <Eye className="w-3.5 h-3.5" /> Фото
@@ -232,7 +238,7 @@ export default function ManagerMetersPage() {
                             {reading.status}
                           </Badge>
                           {reading.status === READING_STATUS.REJECTED && reading.rejection_reason && (
-                            <span className="text-[10px] text-red-500 max-w-[120px] leading-tight" title={reading.rejection_reason}>
+                            <span className="text-[10px] text-red-500 max-w-[140px] leading-tight" title={reading.rejection_reason}>
                               {reading.rejection_reason}
                             </span>
                           )}
@@ -241,10 +247,10 @@ export default function ManagerMetersPage() {
                       <TableCell className="text-right">
                         {reading.status === READING_STATUS.PENDING ? (
                           <div className="flex justify-end gap-2">
-                            <Button 
-                              variant="success" 
-                              size="sm" 
-                              onClick={() => handleAccept(reading.id)} 
+                            <Button
+                              variant="success"
+                              size="sm"
+                              onClick={() => handleAccept(reading.id)}
                               title="Принять"
                               isLoading={processingId === reading.id}
                             >
@@ -267,23 +273,22 @@ export default function ManagerMetersPage() {
             </Table>
           </div>
 
-          {/* Mobile Cards */}
           <div className="md:hidden flex flex-col gap-3">
-            {currentReadings.map(({ reading, meter, premises, tenant }) => {
+            {currentReadings.map(({ reading, meter, premises: p, tenant }) => {
               const unit = METER_TYPE_UNIT[meter.type] || '';
               const diff = Number(reading.current_value) - Number(reading.previous_value);
               return (
                 <div key={reading.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
                   <div className="flex justify-between items-start">
                     <div>
-                      <h3 className="font-semibold text-slate-900 leading-tight">Бокс {premises.number || '—'} ({premises.building})</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">{tenant.name || 'Неизвестно'}</p>
+                      <h3 className="font-semibold text-slate-900 leading-tight">{formatPremiseTitle(p)} ({p.building || '—'})</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">{tenant.name || '—'}</p>
                     </div>
                     <Badge variant={STATUS_VARIANTS[reading.status] || 'neutral'} className="text-[10px]">
                       {reading.status}
                     </Badge>
                   </div>
-                  
+
                   <div className="text-xs text-slate-500 bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <span className="font-medium">Дата подачи:</span> {formatDate(reading.date)}
                   </div>
@@ -291,8 +296,8 @@ export default function ManagerMetersPage() {
                   <div className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                     {METER_ICONS[meter.type]}
                     <div>
-                      <p className="text-sm font-medium text-slate-900">{meter.type}</p>
-                      <p className="text-xs text-slate-500 font-mono">№ {meter.serial_number}</p>
+                      <p className="text-sm font-medium text-slate-900">{meter.type || '—'}</p>
+                      <p className="text-xs text-slate-500 font-mono">№ {meter.serial_number || '—'}</p>
                     </div>
                   </div>
 
@@ -307,7 +312,9 @@ export default function ManagerMetersPage() {
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase block">Расход</span>
-                      <span className="font-medium text-emerald-600">+{formatNumber(diff)}</span>
+                      <span className="font-medium text-emerald-600">
+                        {diff >= 0 ? `+${formatNumber(diff)}` : formatNumber(diff)}
+                      </span>
                     </div>
                   </div>
 
@@ -319,15 +326,15 @@ export default function ManagerMetersPage() {
 
                   <div className="flex gap-2 pt-1 mt-auto">
                     {reading.photo_url ? (
-                      <Button variant="secondary" size="sm" className="flex-1 justify-center" onClick={() => setSelectedReading({ reading, meter, premises, tenant })}>
+                      <Button variant="secondary" size="sm" className="flex-1 justify-center" onClick={() => setSelectedReading({ reading, meter, premises: p, tenant })}>
                         <Eye className="w-4 h-4 mr-1" /> Фото
                       </Button>
                     ) : (
-                      <div className="flex-1 flex items-center justify-center text-xs text-slate-400 border border-slate-200 rounded-lg bg-slate-50">
+                      <div className="flex-1 flex items-center justify-center text-xs text-slate-400 border border-slate-200 rounded-lg bg-slate-50 py-1.5">
                         Нет фото
                       </div>
                     )}
-                    
+
                     {reading.status === READING_STATUS.PENDING && (
                       <>
                         <Button variant="success" size="sm" className="flex-1 justify-center" onClick={() => handleAccept(reading.id)} isLoading={processingId === reading.id}>
@@ -352,23 +359,23 @@ export default function ManagerMetersPage() {
           </div>
         </div>
       ) : (
-        <EmptyState 
-          title="Показаний не найдено" 
+        <EmptyState
+          title="Показаний не найдено"
           description={activeTab === 'pending' ? 'Нет новых показаний, требующих проверки.' : 'По вашему запросу нет данных.'}
           action={activeTab === 'all' ? <Button onClick={resetFilters} variant="secondary">Сбросить фильтры</Button> : null}
         />
       )}
 
-      <MeterPhotoModal 
-        isOpen={!!selectedReading} 
-        onClose={() => setSelectedReading(null)} 
+      <MeterPhotoModal
+        isOpen={!!selectedReading}
+        onClose={() => setSelectedReading(null)}
         data={selectedReading}
         onAccept={handleAccept}
         onReject={handleRejectClick}
         isSubmitting={processingId === selectedReading?.reading?.id}
       />
 
-      <RejectReasonModal 
+      <RejectReasonModal
         isOpen={!!rejectId}
         onClose={() => setRejectId(null)}
         readingId={rejectId}

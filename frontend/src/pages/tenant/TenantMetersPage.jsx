@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Zap, Droplet, Flame, Upload, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
@@ -10,6 +10,9 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import EmptyState from '../../components/ui/EmptyState';
 
+const ALLOWED_IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_IMG_EXT = /\.(jpe?g|png|webp)$/i;
+
 const METER_ICONS = {
   [METER_TYPE.ELECTRICITY]: <Zap className="w-5 h-5 text-amber-500" />,
   [METER_TYPE.WATER]: <Droplet className="w-5 h-5 text-blue-500" />,
@@ -20,20 +23,35 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
   const [currentValue, setCurrentValue] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const fileInputRef = useRef(null);
   const toast = useToast();
 
   const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) setPhotoFile(file);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_IMG_TYPES.includes(file.type) && !ALLOWED_IMG_EXT.test(file.name)) {
+      toast.error('Допустимы только изображения формата JPG, PNG или WEBP');
+      e.target.value = '';
+      setPhotoFile(null);
+      return;
+    }
+    setPhotoFile(file);
   };
 
   const handleSubmit = async () => {
-    if (!currentValue) return;
-    
+    if (!currentValue || Number(currentValue) <= 0) {
+      toast.error('Введите корректное текущее показание');
+      return;
+    }
+    if (!photoFile) {
+      toast.error('Прикрепите фото счётчика (это обязательное поле)');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await onSubmit({
-        meter_id: Number(meter.id),
+        meter_id: meter.id,
         date: new Date().toISOString().split('T')[0],
         current_value: Number(currentValue),
         photo_url: photoFile,
@@ -41,9 +59,10 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
 
       setCurrentValue('');
       setPhotoFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       toast.success('Показания успешно отправлены управляющему');
     } catch (error) {
-      toast.error(error.message);
+      toast.error(error?.message || 'Не удалось отправить показания');
     } finally {
       setIsSubmitting(false);
     }
@@ -65,7 +84,7 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
             <p className="text-xs text-slate-500 font-mono">Зав. № {meter.serial_number}</p>
           </div>
         </div>
-        
+
         {lastReading && (
           <div className="flex flex-col items-end gap-1 shrink-0">
             <Badge variant={
@@ -112,8 +131,8 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
               </div>
             </div>
             <div>
-              <Input 
-                label="Текущее"
+              <Input
+                label="Текущее *"
                 type="number"
                 value={currentValue}
                 onChange={(e) => setCurrentValue(e.target.value)}
@@ -127,16 +146,22 @@ function MeterCard({ meter, lastReading, lastAcceptedValue, onSubmit }) {
             <label className="w-full sm:flex-1 cursor-pointer">
               <div className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-2.5 text-sm transition-colors
                 ${photoFile ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
-                {photoFile ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-                {photoFile ? 'Фото прикреплено' : 'Прикрепить фото'}
+                {photoFile ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Upload className="w-4 h-4 shrink-0" />}
+                <span className="truncate">{photoFile ? photoFile.name : 'Прикрепить фото *'}</span>
               </div>
-              <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleFileChange}
+              />
             </label>
-            
-            <Button 
-              variant="primary" 
-              onClick={handleSubmit} 
-              disabled={!currentValue || isSubmitting}
+
+            <Button
+              variant="primary"
+              onClick={handleSubmit}
+              disabled={isSubmitting}
               isLoading={isSubmitting}
               className="w-full sm:w-auto"
             >
@@ -156,30 +181,30 @@ export default function TenantMetersPage() {
   const myPremisesIds = useMemo(() => {
     if (!user?.tenant_id) return [];
     return contracts
-      .filter(c => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
-      .map(c => c.premises_id);
+      .filter((c) => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
+      .map((c) => c.premises_id);
   }, [contracts, user]);
 
   const groupedMeters = useMemo(() => {
-    return myPremisesIds.map(pId => {
-      const premisesData = premises.find(p => String(p.id) === String(pId));
-      const premisesMeters = meters.filter(m => String(m.premises_id) === String(pId));
-      
+    return myPremisesIds.map((pId) => {
+      const premisesData = premises.find((p) => String(p.id) === String(pId));
+      const premisesMeters = meters.filter((m) => String(m.premises_id) === String(pId));
+
       return {
         premises: premisesData,
-        meters: premisesMeters.map(meter => {
+        meters: premisesMeters.map((meter) => {
           const meterReadings = readings
-            .filter(r => String(r.meter_id) === String(meter.id))
+            .filter((r) => String(r.meter_id) === String(meter.id))
             .sort((a, b) => new Date(b.date) - new Date(a.date));
-          
+
           const lastReading = meterReadings[0];
-          const lastAccepted = meterReadings.find(r => r.status === READING_STATUS.ACCEPTED);
+          const lastAccepted = meterReadings.find((r) => r.status === READING_STATUS.ACCEPTED);
           const lastAcceptedValue = lastAccepted ? lastAccepted.current_value : 0;
 
           return { meter, lastReading, lastAcceptedValue };
-        })
+        }),
       };
-    }).filter(group => group.premises && group.meters.length > 0);
+    }).filter((group) => group.premises && group.meters.length > 0);
   }, [myPremisesIds, premises, meters, readings]);
 
   const handleSubmitReading = async (data) => {
@@ -196,7 +221,7 @@ export default function TenantMetersPage() {
     <div className="animate-fade-in pb-10 max-w-5xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Передача показаний счётчиков</h1>
-        <p className="text-sm text-slate-500 mt-1">Введите текущие значения приборов учета и прикрепите фото</p>
+        <p className="text-sm text-slate-500 mt-1">Введите текущие значения приборов учета и обязательно прикрепите фото</p>
       </div>
 
       {groupedMeters.length > 0 ? (
@@ -209,12 +234,12 @@ export default function TenantMetersPage() {
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {group.meters.map(({ meter, lastReading, lastAcceptedValue }) => (
-                  <MeterCard 
-                    key={meter.id} 
-                    meter={meter} 
-                    lastReading={lastReading} 
+                  <MeterCard
+                    key={meter.id}
+                    meter={meter}
+                    lastReading={lastReading}
                     lastAcceptedValue={lastAcceptedValue}
-                    onSubmit={handleSubmitReading} 
+                    onSubmit={handleSubmitReading}
                   />
                 ))}
               </div>
@@ -222,8 +247,8 @@ export default function TenantMetersPage() {
           ))}
         </div>
       ) : (
-        <EmptyState 
-          title="Нет привязанных счетчиков" 
+        <EmptyState
+          title="Нет привязанных счетчиков"
           description="Счетчики появятся здесь, как только управляющий привяжет их к вашему помещению."
           icon={<Clock className="w-6 h-6" />}
         />

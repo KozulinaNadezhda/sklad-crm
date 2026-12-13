@@ -2,8 +2,8 @@ import { useState, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { 
-  REQUEST_STATUS, URGENCY, URGENCY_LABELS
+import {
+  REQUEST_STATUS, URGENCY, URGENCY_LABELS,
 } from '../../utils/constants';
 import { Play, CheckCircle2, Upload, MapPin, Star, Image as ImageIcon } from 'lucide-react';
 import Badge from '../../components/ui/Badge';
@@ -11,6 +11,9 @@ import Button from '../../components/ui/Button';
 import Textarea from '../../components/ui/Textarea';
 import Modal from '../../components/ui/Modal';
 import ProtectedImage from '../../components/ui/ProtectedImage';
+
+const ALLOWED_IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_IMG_EXT = /\.(jpe?g|png|webp)$/i;
 
 function TaskCard({ request, premises, onTake, onSubmit }) {
   const [comment, setComment] = useState('');
@@ -20,8 +23,15 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
   const toast = useToast();
 
   const handleFile = (e) => {
-    const file = e.target.files[0];
-    if (file) setPhotoFile(file);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_IMG_TYPES.includes(file.type) && !ALLOWED_IMG_EXT.test(file.name)) {
+      toast.error('Допустимы только изображения формата JPG, PNG или WEBP');
+      e.target.value = '';
+      setPhotoFile(null);
+      return;
+    }
+    setPhotoFile(file);
   };
 
   const handleSubmit = async () => {
@@ -29,7 +39,7 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
       toast.error('Пожалуйста, прикрепите фото результата');
       return;
     }
-    
+
     setIsSubmitting(true);
     try {
       await onSubmit(request.id, { result_photo_url: photoFile, worker_comment: comment });
@@ -41,12 +51,16 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
     }
   };
 
+  const locationTitle = premises
+    ? `${premises.number} (${premises.building}), ${premises.complex}`
+    : (request.premises_number || 'Складское помещение');
+
   return (
     <>
       <div className="bg-white border border-slate-200 rounded-xl shadow-soft overflow-hidden flex flex-col">
         <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap gap-1.5 sm:gap-2">
           <Badge variant={
-            request.urgency === URGENCY.EMERGENCY ? 'danger' : 
+            request.urgency === URGENCY.EMERGENCY ? 'danger' :
             request.urgency === URGENCY.URGENT ? 'warning' : 'neutral'
           } className="text-[10px] sm:text-xs">
             {URGENCY_LABELS[request.urgency]}
@@ -59,13 +73,17 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
 
         <div className="p-4 flex-1 space-y-3">
           <h3 className="font-semibold text-slate-900 leading-tight">{request.title}</h3>
-          
+
           <div className="flex items-start gap-2 text-sm text-slate-600">
             <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
             <span>
-              <span className="font-medium text-slate-800">{premises?.number}</span> ({premises?.building}), {premises?.complex}
-              <br/>
-              <span className="text-xs text-slate-500">{premises?.address}</span>
+              <span className="font-medium text-slate-800">{locationTitle}</span>
+              {premises?.address && (
+                <>
+                  <br />
+                  <span className="text-xs text-slate-500">{premises.address}</span>
+                </>
+              )}
             </span>
           </div>
 
@@ -74,11 +92,11 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
           </p>
 
           {request.photo_url && (
-            <button 
+            <button
               onClick={() => setIsPhotoModalOpen(true)}
               className="flex items-center gap-2 text-xs text-indigo-600 font-medium hover:text-indigo-800 transition-colors"
             >
-              <ImageIcon className="w-4 h-4" /> Фото "До" прикреплено
+              <ImageIcon className="w-4 h-4" /> Фото «До» прикреплено
             </button>
           )}
 
@@ -109,29 +127,34 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
         </div>
 
         <div className="p-4 border-t border-slate-100 bg-slate-50 space-y-3">
-          {request.status === 'Новая' && (
+          {request.status === REQUEST_STATUS.NEW && (
             <Button variant="primary" className="w-full" onClick={() => onTake(request.id)} icon={<Play className="w-4 h-4" />}>
               Взять в работу
             </Button>
           )}
 
-          {request.status === 'В работе' && (
+          {request.status === REQUEST_STATUS.IN_PROGRESS && (
             <>
-              <Textarea 
-                placeholder="Комментарий к работе (что сделали)..." 
+              <Textarea
+                placeholder="Комментарий к работе (что сделали)..."
                 rows={2}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
               />
-              
+
               <div className="flex flex-col sm:flex-row gap-2">
                 <label className="w-full sm:flex-1 cursor-pointer">
                   <div className={`flex items-center justify-center gap-2 border border-dashed rounded-lg p-2 text-sm transition-colors
                     ${photoFile ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600'}`}>
-                    {photoFile ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-                    {photoFile ? 'Фото есть' : 'Загрузить фото'}
+                    {photoFile ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Upload className="w-4 h-4 shrink-0" />}
+                    <span className="truncate">{photoFile ? photoFile.name : 'Загрузить фото * (JPG/PNG)'}</span>
                   </div>
-                  <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={handleFile}
+                  />
                 </label>
               </div>
 
@@ -144,10 +167,10 @@ function TaskCard({ request, premises, onTake, onSubmit }) {
       </div>
 
       <Modal isOpen={isPhotoModalOpen} onClose={() => setIsPhotoModalOpen(false)} title="Фото проблемы (До)">
-        <ProtectedImage 
-          src={request.photo_url} 
-          alt="Фото проблемы" 
-          className="w-full h-64 object-contain rounded-lg" 
+        <ProtectedImage
+          src={request.photo_url}
+          alt="Фото проблемы"
+          className="w-full h-64 object-contain rounded-lg"
         />
       </Modal>
     </>
@@ -164,13 +187,12 @@ export default function WorkerTasksPage() {
 
   const myRequests = useMemo(() => {
     return requests
-      .filter(r => String(r.worker_id) === String(user?.worker_id))
-      .filter(r => {
+      .filter((r) => String(r.worker_id) === String(user?.worker_id))
+      .filter((r) => {
         if (activeTab === 'active') {
           return ['Новая', 'В работе', 'На проверке'].includes(r.status);
-        } else {
-          return r.status === 'Выполнено';
         }
+        return r.status === 'Выполнено';
       })
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [requests, user, activeTab]);
@@ -197,7 +219,7 @@ export default function WorkerTasksPage() {
         <div className="flex items-center gap-4 mt-2">
           <p className="text-sm text-slate-500">Ваши задачи на сегодня</p>
           <div className="flex items-center gap-1 text-sm font-bold text-amber-500 bg-amber-50 px-2 py-0.5 rounded-md">
-            <Star className="w-4 h-4 fill-amber-500" /> 
+            <Star className="w-4 h-4 fill-amber-500" />
             {stats.avgRating > 0 ? stats.avgRating.toFixed(1) : '—'}
           </div>
         </div>
@@ -223,11 +245,11 @@ export default function WorkerTasksPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {myRequests.map(req => (
-          <TaskCard 
-            key={req.id} 
-            request={req} 
-            premises={premises.find(p => String(p.id) === String(req.premises_id))} 
+        {myRequests.map((req) => (
+          <TaskCard
+            key={req.id}
+            request={req}
+            premises={premises.find((p) => String(p.id) === String(req.premises_id))}
             onTake={handleTake}
             onSubmit={handleSubmit}
           />

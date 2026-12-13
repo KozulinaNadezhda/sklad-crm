@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  ArrowLeft, Key, Building2, MapPin, 
-  RotateCcw, Phone, Mail, Briefcase, HardHat, Star, CheckCircle2, Clock
+import {
+  ArrowLeft, Key, Building2, MapPin,
+  RotateCcw, Phone, Mail, Briefcase, HardHat, Star, CheckCircle2, Clock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
@@ -49,19 +49,22 @@ function ChangePasswordModal({ isOpen, onClose }) {
   );
 }
 
-// Очистка имени от текста в скобках
 const cleanName = (name) => {
   if (!name) return '';
   return name.replace(/\s*\([^)]*\)/g, '').trim();
 };
 
-// Генерация инициалов (только буквы)
 const getInitials = (name) => {
   if (!name) return '??';
-  const parts = name.replace(/[^a-zA-Zа-яА-ЯёЁ\s]/g, '').trim().split(/\s+/).filter(p => p);
+  const parts = name.replace(/[^a-zA-Zа-яА-ЯёЁ\s]/g, '').trim().split(/\s+/).filter((p) => p);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
   return '??';
+};
+
+const formatPremiseTitle = (p) => {
+  if (!p?.number) return 'Бокс';
+  return String(p.number).toLowerCase().includes('бокс') ? p.number : `Бокс ${p.number}`;
 };
 
 export default function ProfilePage() {
@@ -78,37 +81,37 @@ export default function ProfilePage() {
 
   const tenantData = useMemo(() => {
     if (isManager || isWorker || !user?.tenant_id) return null;
-    return tenants.find(t => String(t.id) === String(user.tenant_id));
+    return tenants.find((t) => String(t.id) === String(user.tenant_id));
   }, [tenants, user, isManager, isWorker]);
 
   const workerData = useMemo(() => {
     if (!isWorker || !user?.worker_id) return null;
-    return workers.find(w => String(w.id) === String(user.worker_id));
+    return workers.find((w) => String(w.id) === String(user.worker_id));
   }, [workers, user, isWorker]);
 
   const myContracts = useMemo(() => {
     if (isManager || isWorker || !user?.tenant_id) return [];
     return contracts
-      .filter(c => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
-      .map(c => ({
+      .filter((c) => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active')
+      .map((c) => ({
         ...c,
-        premises: premises.find(p => String(p.id) === String(c.premises_id))
+        premises: premises.find((p) => String(p.id) === String(c.premises_id)),
       }))
-      .filter(c => c.premises);
+      .filter((c) => c.premises);
   }, [contracts, premises, user, isManager, isWorker]);
 
   const managerStats = useMemo(() => {
     if (!isManager) return null;
     return {
       totalPremises: premises.length,
-      occupied: premises.filter(p => p.status === 'Занят').length,
-      free: premises.filter(p => p.status === 'Свободен').length,
-      repair: premises.filter(p => p.status === 'Ремонт').length,
+      occupied: premises.filter((p) => p.status === 'Занят').length,
+      free: premises.filter((p) => p.status === 'Свободен').length,
+      repair: premises.filter((p) => p.status === 'Ремонт').length,
     };
   }, [premises, isManager]);
 
   const availableComplexes = useMemo(() => {
-    return [...new Set(premises.map(p => p.complex).filter(Boolean))];
+    return [...new Set(premises.map((p) => p.complex).filter(Boolean))];
   }, [premises]);
 
   const workerStats = useMemo(() => {
@@ -124,7 +127,7 @@ export default function ProfilePage() {
 
   return (
     <div className="animate-fade-in pb-10 max-w-5xl mx-auto">
-      <button 
+      <button
         onClick={handleBack}
         className="flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 transition-colors mb-6"
       >
@@ -146,7 +149,7 @@ export default function ProfilePage() {
                   {ROLE_LABEL[user?.role]}
                 </Badge>
               </div>
-              
+
               <div className="space-y-3 text-sm text-slate-600">
                 {isWorker && workerData && (
                   <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3">
@@ -162,9 +165,9 @@ export default function ProfilePage() {
               </div>
 
               <div className="mt-6">
-                <Button 
-                  variant="secondary" 
-                  className="w-full" 
+                <Button
+                  variant="secondary"
+                  className="w-full"
                   icon={<Key className="w-4 h-4" />}
                   onClick={() => setIsPasswordModalOpen(true)}
                 >
@@ -214,12 +217,12 @@ export default function ProfilePage() {
                 <CardContent className="p-0">
                   {myContracts.length > 0 ? (
                     <ul className="divide-y divide-slate-100">
-                      {myContracts.map(c => (
+                      {myContracts.map((c) => (
                         <li key={c.id} className="p-4 hover:bg-slate-50 transition-colors">
                           <div className="flex justify-between items-start">
                             <div>
                               <p className="font-semibold text-slate-900">
-                                Бокс {c.premises.number} · {c.premises.building}
+                                {formatPremiseTitle(c.premises)} · {c.premises.building}
                               </p>
                               <p className="text-sm text-slate-500 mt-0.5">
                                 Договор № {c.number} от {formatDate(c.date_from)}
@@ -278,7 +281,7 @@ export default function ProfilePage() {
                   <div>
                     <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Доступные комплексы</p>
                     <div className="flex flex-wrap gap-2">
-                      {availableComplexes.map(c => (
+                      {availableComplexes.map((c) => (
                         <span key={c} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium">
                           <Building2 className="w-4 h-4 text-slate-500" /> {c}
                         </span>
@@ -338,13 +341,12 @@ export default function ProfilePage() {
               </CardContent>
             </Card>
           )}
-
         </div>
       </div>
 
-      <ChangePasswordModal 
-        isOpen={isPasswordModalOpen} 
-        onClose={() => setIsPasswordModalOpen(false)} 
+      <ChangePasswordModal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
       />
     </div>
   );

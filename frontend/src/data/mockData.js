@@ -60,7 +60,7 @@ export const initialRequests = [
     category: 'Ремонт и инженерия', worker_id: 'w2', result_photo_url: 'placeholder', worker_comment: 'Заменены лампы', quality_rating: 5,
   },
   {
-    id: 'req3', premises_id: 'p3', title: 'Стучит вентиляция', description: 'Громкий металлический стук при работе вытяжки.', urgency: 'Срочная', repair_cost: null, status: 'В работе', created_at: '2026-03-09T14:15:00', created_by_name: 'Иванов Иван', photo_url: null,
+    id: 'req3', premises_id: 'p3', title: 'Стучит вентиляция', description: 'Громкий металлический стук при работе вытяжки.', urgency: 'Срочная', repair_cost: null, status: 'Новая', created_at: '2026-03-09T14:15:00', created_by_name: 'Иванов Иван', photo_url: null,
     category: 'Ремонт и инженерия', worker_id: null, result_photo_url: null, worker_comment: null, quality_rating: null,
   },
   {

@@ -1,12 +1,12 @@
-import { useState, useMemo, useEffect } from 'react';
-import { Send, AlertCircle, CheckCircle2, Upload, Star, HardHat, Info } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { Send, AlertCircle, CheckCircle2, Upload, Star, HardHat, Info, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatDate } from '../../utils/format';
-import { 
-  URGENCY, URGENCY_LABELS, REQUEST_STATUS, 
-  REQUEST_CATEGORIES, SERVICE_PACKAGES 
+import {
+  URGENCY, URGENCY_LABELS, REQUEST_STATUS,
+  REQUEST_CATEGORIES, SERVICE_PACKAGES,
 } from '../../utils/constants';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -16,6 +16,9 @@ import Textarea from '../../components/ui/Textarea';
 import EmptyState from '../../components/ui/EmptyState';
 import ProtectedImage from '../../components/ui/ProtectedImage';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/Table';
+
+const ALLOWED_IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_IMG_EXT = /\.(jpe?g|png|webp)$/i;
 
 const URGENCY_VARIANTS = {
   [URGENCY.EMERGENCY]: 'danger',
@@ -28,14 +31,17 @@ const STATUS_VARIANTS = {
   [REQUEST_STATUS.IN_PROGRESS]: 'warning',
   [REQUEST_STATUS.CHECKING]: 'primary',
   [REQUEST_STATUS.COMPLETED]: 'success',
+  [REQUEST_STATUS.CANCELLED]: 'neutral',
 };
 
 export default function TenantRequestsPage() {
   const { user } = useAuth();
-  const { contracts, premises, workers, requests, createRequest } = useAppContext();
+  const { contracts, premises, workers, requests, createRequest, cancelRequest } = useAppContext();
   const toast = useToast();
+  const fileInputRef = useRef(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [cancellingId, setCancellingId] = useState(null);
   const [formData, setFormData] = useState({
     premises_id: '',
     category: REQUEST_CATEGORIES[0],
@@ -47,25 +53,24 @@ export default function TenantRequestsPage() {
 
   const myPremises = useMemo(() => {
     if (!user?.tenant_id) return [];
-    const myContracts = contracts.filter(c => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active');
-    return myContracts.map(c => {
-      const p = premises.find(pr => String(pr.id) === String(c.premises_id));
+    const myContracts = contracts.filter((c) => String(c.tenant_id) === String(user.tenant_id) && c.status === 'active');
+    return myContracts.map((c) => {
+      const p = premises.find((pr) => String(pr.id) === String(c.premises_id));
       return p ? { ...p, contract: c } : null;
     }).filter(Boolean);
   }, [contracts, premises, user]);
 
   const myRequests = useMemo(() => {
-    const myPremisesIds = myPremises.map(p => p.id);
+    const myPremisesIds = myPremises.map((p) => p.id);
     return requests
-      .filter(r => myPremisesIds.some(id => String(id) === String(r.premises_id)))
+      .filter((r) => myPremisesIds.some((id) => String(id) === String(r.premises_id)))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }, [requests, myPremises]);
 
-  // Устанавливаем первое помещение по умолчанию
   useEffect(() => {
     if (myPremises.length > 0 && !formData.premises_id) {
       const timer = setTimeout(() => {
-        setFormData(prev => ({ ...prev, premises_id: myPremises[0].id }));
+        setFormData((prev) => ({ ...prev, premises_id: myPremises[0].id }));
       }, 0);
       return () => clearTimeout(timer);
     }
@@ -76,13 +81,20 @@ export default function TenantRequestsPage() {
   };
 
   const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) setFormData({ ...formData, photo_file: file });
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_IMG_TYPES.includes(file.type) && !ALLOWED_IMG_EXT.test(file.name)) {
+      toast.error('Допустимы только изображения формата JPG, PNG или WEBP');
+      e.target.value = '';
+      setFormData({ ...formData, photo_file: null });
+      return;
+    }
+    setFormData({ ...formData, photo_file: file });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.premises_id || !formData.title || !formData.description) {
+    if (!formData.premises_id || !formData.title.trim() || !formData.description.trim()) {
       toast.error('Заполните все обязательные поля');
       return;
     }
@@ -91,13 +103,13 @@ export default function TenantRequestsPage() {
     try {
       await createRequest({
         ...formData,
-        status: 'Новая',
-        created_by_name: user?.name || 'Арендатор',
-        photo_url: formData.photo_file, // Передаем File
+        status: REQUEST_STATUS.NEW,
+        created_by_name: user?.full_name || user?.name || 'Арендатор',
+        photo_url: formData.photo_file,
       });
 
       toast.success('Заявка успешно отправлена');
-      
+
       setFormData({
         premises_id: myPremises[0]?.id || '',
         category: REQUEST_CATEGORIES[0],
@@ -106,6 +118,7 @@ export default function TenantRequestsPage() {
         description: '',
         photo_file: null,
       });
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch {
       // Ошибка в контексте
     } finally {
@@ -113,9 +126,26 @@ export default function TenantRequestsPage() {
     }
   };
 
-  const selectedPremises = myPremises.find(p => String(p.id) === String(formData.premises_id));
-  const pkg = selectedPremises ? SERVICE_PACKAGES[selectedPremises.contract.service_package] : null;
-  
+  const handleCancel = async (requestId) => {
+    if (!window.confirm('Отменить эту заявку? Отмена возможна только до назначения мастера.')) return;
+    setCancellingId(requestId);
+    try {
+      await cancelRequest(requestId);
+    } catch {
+      // Ошибка в контексте
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const getPremiseLabel = (p) => {
+    if (!p?.number) return 'Бокс';
+    return String(p.number).toLowerCase().includes('бокс') ? p.number : `Бокс ${p.number}`;
+  };
+
+  const selectedPremises = myPremises.find((p) => String(p.id) === String(formData.premises_id));
+  const pkg = selectedPremises ? SERVICE_PACKAGES[selectedPremises.contract?.service_package] : null;
+
   let hintType = 'neutral';
   let hintText = 'Услуга не входит в базовую ставку и оценивается индивидуально';
 
@@ -136,8 +166,8 @@ export default function TenantRequestsPage() {
     return (
       <div className="animate-fade-in pb-10">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 mb-6">Ваши заявки на обслуживание</h1>
-        <EmptyState 
-          title="Нет активных помещений" 
+        <EmptyState
+          title="Нет активных помещений"
           description="Создание заявок доступно только после активации договора аренды."
           icon={<AlertCircle className="w-6 h-6" />}
         />
@@ -149,7 +179,7 @@ export default function TenantRequestsPage() {
     <div className="animate-fade-in pb-10 max-w-6xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ваши заявки на обслуживание</h1>
-        <p className="text-sm text-slate-500 mt-1">Сообщите о неисправности, и мы отправим бригаду</p>
+        <p className="text-sm text-slate-500 mt-1">Сообщите о неисправности или закажите услугу, и мы отправим специалиста</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -161,20 +191,20 @@ export default function TenantRequestsPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Select
-                  label="Помещение"
+                  label="Помещение *"
                   name="premises_id"
                   value={formData.premises_id}
                   onChange={handleChange}
                   required
-                  options={myPremises.map(p => ({ value: p.id, label: `Бокс ${p.number} (${p.building})` }))}
+                  options={myPremises.map((p) => ({ value: p.id, label: `${getPremiseLabel(p)} (${p.building})` }))}
                 />
 
                 <Select
-                  label="Тип услуги"
+                  label="Тип услуги *"
                   name="category"
                   value={formData.category}
                   onChange={handleChange}
-                  options={REQUEST_CATEGORIES.map(c => ({ value: c, label: c }))}
+                  options={REQUEST_CATEGORIES.map((c) => ({ value: c, label: c }))}
                 />
               </div>
 
@@ -186,15 +216,15 @@ export default function TenantRequestsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Select
-                  label="Срочность"
+                  label="Срочность *"
                   name="urgency"
                   value={formData.urgency}
                   onChange={handleChange}
-                  options={Object.values(URGENCY).map(u => ({ value: u, label: URGENCY_LABELS[u] }))}
+                  options={Object.values(URGENCY).map((u) => ({ value: u, label: URGENCY_LABELS[u] }))}
                 />
 
                 <Input
-                  label="Тема"
+                  label="Тема *"
                   name="title"
                   value={formData.title}
                   onChange={handleChange}
@@ -204,7 +234,7 @@ export default function TenantRequestsPage() {
               </div>
 
               <Textarea
-                label="Описание"
+                label="Описание *"
                 name="description"
                 value={formData.description}
                 onChange={handleChange}
@@ -216,13 +246,19 @@ export default function TenantRequestsPage() {
               <div>
                 <label className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-lg p-3 text-sm transition-colors cursor-pointer
                   ${formData.photo_file ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-300 hover:bg-slate-50 text-slate-500'}`}>
-                  {formData.photo_file ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
-                  {formData.photo_file ? 'Фото прикреплено' : 'Прикрепить фото'}
-                  <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+                  {formData.photo_file ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Upload className="w-4 h-4 shrink-0" />}
+                  <span className="truncate">{formData.photo_file ? formData.photo_file.name : 'Прикрепить фото (JPG/PNG)'}</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={handleFileChange}
+                  />
                 </label>
               </div>
 
-              <Button type="submit" variant="primary" className="w-full sm:w-auto" isLoading={isSubmitting}>
+              <Button type="submit" variant="primary" className="w-full" isLoading={isSubmitting}>
                 Отправить заявку
               </Button>
             </form>
@@ -242,25 +278,26 @@ export default function TenantRequestsPage() {
                       <TableHead>Услуга / Срочность</TableHead>
                       <TableHead>Мастер</TableHead>
                       <TableHead>Статус</TableHead>
+                      <TableHead className="text-right">Действие</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {myRequests.map(req => {
-                      const p = premises.find(pr => String(pr.id) === String(req.premises_id));
-                      const worker = workers.find(w => String(w.id) === String(req.worker_id));
-                      
+                    {myRequests.map((req) => {
+                      const p = premises.find((pr) => String(pr.id) === String(req.premises_id));
+                      const worker = workers.find((w) => String(w.id) === String(req.worker_id));
+
                       return (
-                        <TableRow key={req.id}>
+                        <TableRow key={req.id} className={req.status === REQUEST_STATUS.CANCELLED ? 'opacity-60' : ''}>
                           <TableCell>
                             <div className="font-semibold text-slate-900">{req.title}</div>
-                            <div className="text-xs text-slate-500">{formatDate(req.created_at)}</div>
+                            <div className="text-xs text-slate-500">{req.id} · {formatDate(req.created_at)}</div>
                           </TableCell>
                           <TableCell>
-                            <div className="text-sm font-medium text-slate-700">Бокс {p?.number}</div>
+                            <div className="text-sm font-medium text-slate-700">{getPremiseLabel(p)}</div>
                           </TableCell>
                           <TableCell>
                             <Badge variant="primary" className="mb-1 text-[10px] px-1.5 py-0">{req.category || '—'}</Badge>
-                            <br/>
+                            <br />
                             <Badge variant={URGENCY_VARIANTS[req.urgency] || 'neutral'}>
                               {req.urgency}
                             </Badge>
@@ -268,7 +305,7 @@ export default function TenantRequestsPage() {
                           <TableCell>
                             {worker ? (
                               <div className="flex items-center gap-1.5 text-xs text-slate-700">
-                                <HardHat className="w-3.5 h-3.5 text-slate-400" /> 
+                                <HardHat className="w-3.5 h-3.5 text-slate-400" />
                                 {worker.full_name.split(' ')[0]} {worker.full_name.split(' ')[1]?.[0]}.
                               </div>
                             ) : (
@@ -287,6 +324,21 @@ export default function TenantRequestsPage() {
                               )}
                             </div>
                           </TableCell>
+                          <TableCell className="text-right">
+                            {req.status === REQUEST_STATUS.NEW ? (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                icon={<XCircle className="w-3.5 h-3.5" />}
+                                onClick={() => handleCancel(req.id)}
+                                isLoading={cancellingId === req.id}
+                              >
+                                Отменить
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                          </TableCell>
                         </TableRow>
                       );
                     })}
@@ -295,16 +347,16 @@ export default function TenantRequestsPage() {
               </div>
 
               <div className="md:hidden flex flex-col gap-3">
-                {myRequests.map(req => {
-                  const p = premises.find(pr => String(pr.id) === String(req.premises_id));
-                  const worker = workers.find(w => String(w.id) === String(req.worker_id));
-                  
+                {myRequests.map((req) => {
+                  const p = premises.find((pr) => String(pr.id) === String(req.premises_id));
+                  const worker = workers.find((w) => String(w.id) === String(req.worker_id));
+
                   return (
-                    <div key={req.id} className="bg-white border border-slate-200 p-4 rounded-xl shadow-soft flex flex-col gap-3">
+                    <div key={req.id} className={`bg-white border border-slate-200 p-4 rounded-xl shadow-soft flex flex-col gap-3 ${req.status === REQUEST_STATUS.CANCELLED ? 'opacity-60' : ''}`}>
                       <div className="flex justify-between items-start gap-2">
                         <div>
                           <h3 className="font-semibold text-slate-900 leading-tight">{req.title}</h3>
-                          <p className="text-xs text-slate-500 mt-0.5">{formatDate(req.created_at)}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">{req.id} · {formatDate(req.created_at)}</p>
                         </div>
                         <Badge variant={STATUS_VARIANTS[req.status] || 'neutral'} className="text-[10px] shrink-0">
                           {req.status}
@@ -319,7 +371,7 @@ export default function TenantRequestsPage() {
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 flex justify-between items-center text-sm">
                         <div>
                           <span className="text-[10px] text-slate-400 uppercase block">Помещение</span>
-                          <span className="font-medium text-slate-700">Бокс {p?.number}</span>
+                          <span className="font-medium text-slate-700">{getPremiseLabel(p)}</span>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-slate-400 uppercase block">Мастер</span>
@@ -332,9 +384,9 @@ export default function TenantRequestsPage() {
                       {req.result_photo_url && (
                         <div className="mt-2">
                           <span className="text-[10px] text-slate-400 uppercase block mb-1">Фото после ремонта</span>
-                          <ProtectedImage 
-                            src={req.result_photo_url} 
-                            alt="После" 
+                          <ProtectedImage
+                            src={req.result_photo_url}
+                            alt="После"
                             className="w-full h-32 object-cover rounded-lg border border-slate-200"
                           />
                         </div>
@@ -344,6 +396,19 @@ export default function TenantRequestsPage() {
                         <div className="flex items-center gap-1 text-sm font-bold text-amber-500 mt-1">
                           Оценка: <Star className="w-4 h-4 fill-amber-500" /> {req.quality_rating} / 5
                         </div>
+                      )}
+
+                      {req.status === REQUEST_STATUS.NEW && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          icon={<XCircle className="w-4 h-4" />}
+                          onClick={() => handleCancel(req.id)}
+                          isLoading={cancellingId === req.id}
+                          className="w-full"
+                        >
+                          Отменить заявку
+                        </Button>
                       )}
                     </div>
                   );

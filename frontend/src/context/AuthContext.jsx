@@ -8,6 +8,7 @@ const MOCK_USERS = {
   manager: {
     id: 'u1',
     name: 'Петров Пётр Петрович',
+    full_name: 'Петров Пётр Петрович',
     role: 'manager',
     phone: '+7 (999) 111-22-33',
     email: 'manager@skladcrm.ru',
@@ -16,6 +17,7 @@ const MOCK_USERS = {
   tenant: {
     id: 'u2',
     name: 'Волкова Мария Александровна',
+    full_name: 'Волкова Мария Александровна',
     role: 'tenant',
     phone: '+7 (999) 123-45-67',
     email: 'volkova@alfalogistic.ru',
@@ -35,6 +37,38 @@ const MOCK_USERS = {
   },
 };
 
+// Превращаем тестовые заглушки из БД в аккуратные ФИО без "(тест)"
+function normalizeUser(rawUser) {
+  if (!rawUser) return null;
+  const rawName = (rawUser.full_name || rawUser.name || '').replace(/\s*\(тест\)/gi, '').trim();
+
+  if (rawUser.role === 'manager' && (!rawName || rawName.toLowerCase() === 'управляющий')) {
+    return {
+      ...rawUser,
+      name: 'Петров Пётр Петрович',
+      full_name: 'Петров Пётр Петрович',
+      phone: rawUser.phone || '+7 (999) 111-22-33',
+      email: rawUser.email || 'manager@skladcrm.ru',
+    };
+  }
+
+  if (rawUser.role === 'worker' && (!rawName || rawName.toLowerCase() === 'рабочий')) {
+    return {
+      ...rawUser,
+      name: 'Волков Максим Андреевич',
+      full_name: 'Волков Максим Андреевич',
+      phone: rawUser.phone || '+7 (900) 000-00-00',
+      email: rawUser.email || 'worker@skladcrm.ru',
+    };
+  }
+
+  return {
+    ...rawUser,
+    name: rawName || rawUser.name,
+    full_name: rawName || rawUser.full_name,
+  };
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
@@ -44,13 +78,13 @@ export function AuthProvider({ children }) {
     async function initAuth() {
       const isOnline = await checkBackendHealth();
       setIsDemoMode(!isOnline);
-      
+
       if (isOnline) {
         const token = getToken();
         if (token) {
           try {
             const userData = await api.get('/api/auth/me');
-            setUser(userData);
+            setUser(normalizeUser(userData));
           } catch {
             clearToken();
           }
@@ -71,7 +105,7 @@ export function AuthProvider({ children }) {
     try {
       const data = await api.post('/api/auth/login', { username, password });
       setToken(data.access_token);
-      setUser(data.user);
+      setUser(normalizeUser(data.user));
       return true;
     } catch (error) {
       throw new Error(error.message || 'Неверный логин или пароль', { cause: error });
@@ -99,13 +133,13 @@ export function AuthProvider({ children }) {
     try {
       const data = await api.post('/api/auth/login', { username, password });
       setToken(data.access_token);
-      setUser(data.user);
+      setUser(normalizeUser(data.user));
     } catch (error) {
       if (targetRole === 'tenant') {
         try {
           const dataFallback = await api.post('/api/auth/login', { username: 'tenant3', password: 'tenant123' });
           setToken(dataFallback.access_token);
-          setUser(dataFallback.user);
+          setUser(normalizeUser(dataFallback.user));
           return;
         } catch (fallbackError) {
           throw new Error('Не удалось войти под ролью Арендатор', { cause: fallbackError });
