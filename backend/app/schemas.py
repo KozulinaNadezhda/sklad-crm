@@ -20,6 +20,13 @@ class LoginIn(BaseModel):
     password: str
 
 
+class ProfileUpdateIn(BaseModel):
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    current_password: Optional[str] = None
+    new_password: Optional[str] = None
+
+
 class UserOut(BaseModel):
     id: int
     name: str

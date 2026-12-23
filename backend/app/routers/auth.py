@@ -7,8 +7,8 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.enums import Role
 from app.models import AppUser
-from app.schemas import LoginIn, TokenOut, UserOut
-from app.security import create_access_token, verify_password
+from app.schemas import LoginIn, ProfileUpdateIn, TokenOut, UserOut
+from app.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -44,4 +44,36 @@ def worker_login(data: LoginIn, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=UserOut)
 def me(user: AppUser = Depends(get_current_user)):
+    return user_out(user)
+
+
+@router.patch("/me", response_model=UserOut, summary="Обновление профиля и смена пароля")
+def update_me(
+    data: ProfileUpdateIn,
+    db: Session = Depends(get_db),
+    user: AppUser = Depends(get_current_user),
+):
+    updates = data.model_dump(exclude_unset=True)
+
+    current_password = updates.pop("current_password", None)
+    new_password = updates.pop("new_password", None)
+
+    if bool(current_password) != bool(new_password):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Для смены пароля укажите текущий и новый пароль",
+        )
+
+    if current_password and new_password:
+        if not verify_password(current_password, user.password_hash):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Текущий пароль указан неверно")
+        user.password_hash = hash_password(new_password)
+
+    for field in ("phone", "email"):
+        if field in updates:
+            setattr(user, field, updates[field])
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
     return user_out(user)
