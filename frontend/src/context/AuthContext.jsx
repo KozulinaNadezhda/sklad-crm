@@ -37,7 +37,12 @@ const MOCK_USERS = {
   },
 };
 
-// Превращаем тестовые заглушки из БД в аккуратные ФИО без "(тест)"
+const INITIAL_DEMO_ACCOUNTS = [
+  { username: 'manager', password: 'manager123', user: MOCK_USERS.manager },
+  { username: 'tenant', password: 'tenant123', user: MOCK_USERS.tenant },
+  { username: 'worker', password: 'worker123', user: MOCK_USERS.worker },
+];
+
 function normalizeUser(rawUser) {
   if (!rawUser) return null;
   const rawName = (rawUser.full_name || rawUser.name || '').replace(/\s*\(тест\)/gi, '').trim();
@@ -73,6 +78,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [demoAccounts, setDemoAccounts] = useState(INITIAL_DEMO_ACCOUNTS);
 
   useEffect(() => {
     async function initAuth() {
@@ -95,10 +101,40 @@ export function AuthProvider({ children }) {
     initAuth();
   }, []);
 
+  const registerDemoAccount = ({ username, password, user: accountUser }) => {
+    if (!username) return;
+    setDemoAccounts((prev) => {
+      const filtered = prev.filter((a) => a.username.toLowerCase() !== username.trim().toLowerCase());
+      return [...filtered, { username: username.trim(), password: password || '123456', user: accountUser }];
+    });
+  };
+
+  const resetDemoPassword = ({ tenant_id, worker_id, new_password }) => {
+    setDemoAccounts((prev) => prev.map((acc) => {
+      const matchTenant = tenant_id != null && String(acc.user.tenant_id) === String(tenant_id);
+      const matchWorker = worker_id != null && String(acc.user.worker_id) === String(worker_id);
+      if (matchTenant || matchWorker) {
+        return { ...acc, password: new_password };
+      }
+      return acc;
+    }));
+  };
+
   const login = async (username, password) => {
     if (isDemoMode) {
-      const role = username.includes('manager') ? 'manager' : username.includes('worker') ? 'worker' : 'tenant';
-      setUser(MOCK_USERS[role]);
+      const trimmed = (username || '').trim().toLowerCase();
+      const found = demoAccounts.find((a) => a.username.toLowerCase() === trimmed);
+      if (found) {
+        if (found.password !== password) {
+          throw new Error('Неверный логин или пароль');
+        }
+        setUser(found.user);
+        return true;
+      }
+      // Запасной вход для демо-ролей по вхождению слова
+      const role = trimmed.includes('manager') ? 'manager' : trimmed.includes('worker') ? 'worker' : 'tenant';
+      const fallbackAcc = demoAccounts.find((a) => a.user.role === role);
+      setUser(fallbackAcc ? fallbackAcc.user : MOCK_USERS[role]);
       return true;
     }
 
@@ -121,7 +157,8 @@ export function AuthProvider({ children }) {
     if (user?.role === targetRole) return;
 
     if (isDemoMode) {
-      setUser(MOCK_USERS[targetRole]);
+      const acc = demoAccounts.find((a) => a.user.role === targetRole);
+      setUser(acc ? acc.user : MOCK_USERS[targetRole]);
       return;
     }
 
@@ -149,8 +186,67 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const updateProfile = async ({ phone, email, current_password, new_password }) => {
+    if (isDemoMode) {
+      if (current_password || new_password) {
+        if (!current_password || !new_password) {
+          throw new Error('Для смены пароля укажите текущий и новый пароль');
+        }
+        const currentAcc = demoAccounts.find((a) => String(a.user.id) === String(user?.id));
+        if (currentAcc && currentAcc.password !== current_password) {
+          throw new Error('Текущий пароль указан неверно');
+        }
+        setDemoAccounts((prev) => prev.map((a) => (
+          String(a.user.id) === String(user?.id)
+            ? {
+                ...a,
+                password: new_password,
+                user: {
+                  ...a.user,
+                  ...(phone !== undefined ? { phone } : {}),
+                  ...(email !== undefined ? { email } : {}),
+                },
+              }
+            : a
+        )));
+      }
+      setUser((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...(phone !== undefined ? { phone } : {}),
+          ...(email !== undefined ? { email } : {}),
+        };
+      });
+      return;
+    }
+
+    const payload = {};
+    if (phone !== undefined) payload.phone = phone;
+    if (email !== undefined) payload.email = email;
+    if (current_password && new_password) {
+      payload.current_password = current_password;
+      payload.new_password = new_password;
+    }
+
+    const updated = await api.patch('/api/auth/me', payload);
+    setUser(normalizeUser(updated));
+  };
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, switchRole, isDemoMode, isLoading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        logout,
+        switchRole,
+        updateProfile,
+        registerDemoAccount,
+        resetDemoPassword,
+        isDemoMode,
+        isLoading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

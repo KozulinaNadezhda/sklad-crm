@@ -17,8 +17,10 @@ const METER_UNITS = {
   'Отопление': 'Гкал',
 };
 
+const CURRENT_MONTH = new Date().toISOString().slice(0, 7);
+
 export function AppProvider({ children }) {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, registerDemoAccount, resetDemoPassword } = useAuth();
   const toast = useToast();
 
   const [premises, setPremises] = useState(initialPremises);
@@ -28,10 +30,25 @@ export function AppProvider({ children }) {
   const [readings, setReadings] = useState(initialReadings);
   const [requests, setRequests] = useState(initialRequests);
   const [workers, setWorkers] = useState(initialWorkers);
+  const [statusEvents, setStatusEvents] = useState([]);
   const [serverPnl, setServerPnl] = useState({ income: 0, expenses: 0, profit: 0 });
 
   const [activeComplex, setActiveComplex] = useState(ALL_COMPLEXES);
+  const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH);
   const [isLoading, setIsLoading] = useState(false);
+
+  const pushStatusEvent = useCallback((premisesId, newStatus, comment) => {
+    setStatusEvents((prev) => [
+      {
+        id: `se-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        premises_id: premisesId,
+        status: newStatus,
+        date: new Date().toISOString(),
+        comment,
+      },
+      ...prev,
+    ]);
+  }, []);
 
   // ЗАГРУЗКА ДАННЫХ (строго по ролям)
   useEffect(() => {
@@ -93,13 +110,16 @@ export function AppProvider({ children }) {
   const refreshPnL = useCallback(async () => {
     if (isDemoMode || user?.role !== 'manager') return;
     try {
-      const complexParam = activeComplex === ALL_COMPLEXES ? '' : `?complex=${encodeURIComponent(activeComplex)}`;
-      const data = await api.get(`/api/finance/pnl${complexParam}`);
+      const params = new URLSearchParams();
+      if (selectedMonth) params.set('month', selectedMonth);
+      if (activeComplex !== ALL_COMPLEXES) params.set('complex', activeComplex);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const data = await api.get(`/api/finance/pnl${qs}`);
       setServerPnl(data);
     } catch (error) {
       console.error('Ошибка P&L:', error.message);
     }
-  }, [activeComplex, isDemoMode, user]);
+  }, [activeComplex, selectedMonth, isDemoMode, user]);
 
   useEffect(() => {
     const timer = setTimeout(() => { refreshPnL(); }, 0);
@@ -114,14 +134,35 @@ export function AppProvider({ children }) {
         : premises.filter((p) => p.complex === activeComplex)
       ).map((p) => String(p.id))
     );
+
+    const isCustomMonth = selectedMonth && selectedMonth !== CURRENT_MONTH;
+    let firstDay = '';
+    let lastDay = '';
+    if (isCustomMonth) {
+      const [y, m] = selectedMonth.split('-').map(Number);
+      firstDay = `${selectedMonth}-01`;
+      lastDay = new Date(y, m, 0).toISOString().split('T')[0];
+    }
+
     const income = contracts
-      .filter((c) => c.status === 'active' && activePremisesIds.has(String(c.premises_id)))
+      .filter((c) => {
+        if (c.status !== 'active' || !activePremisesIds.has(String(c.premises_id))) return false;
+        if (!isCustomMonth) return true;
+        return (!c.date_from || c.date_from <= lastDay) && (!c.date_to || c.date_to >= firstDay);
+      })
       .reduce((sum, c) => sum + Number(c.rate_rub_month), 0);
+
     const expenses = requests
-      .filter((r) => r.repair_cost > 0 && r.status !== 'Отменена' && activePremisesIds.has(String(r.premises_id)))
+      .filter((r) => {
+        if (!(r.repair_cost > 0) || r.status === 'Отменена' || !activePremisesIds.has(String(r.premises_id))) return false;
+        if (!isCustomMonth) return true;
+        const dt = r.closed_at || r.created_at || '';
+        return dt.startsWith(selectedMonth);
+      })
       .reduce((sum, r) => sum + Number(r.repair_cost), 0);
+
     return { income, expenses, profit: income - expenses };
-  }, [contracts, requests, premises, activeComplex, isDemoMode, serverPnl]);
+  }, [contracts, requests, premises, activeComplex, selectedMonth, isDemoMode, serverPnl]);
 
   const resetData = () => {
     if (isDemoMode && window.confirm('Вы уверены, что хотите сбросить все данные до исходных?')) {
@@ -132,6 +173,8 @@ export function AppProvider({ children }) {
       setReadings(initialReadings);
       setRequests(initialRequests);
       setWorkers(initialWorkers);
+      setStatusEvents([]);
+      setSelectedMonth(CURRENT_MONTH);
     }
   };
 
@@ -141,11 +184,13 @@ export function AppProvider({ children }) {
       const newId = `p${Date.now()}`;
       const newWarehouse = { ...warehouseData, id: newId, status: 'Свободен', contract: null };
       setPremises((prev) => [...prev, newWarehouse]);
+      pushStatusEvent(newId, 'Свободен', 'Первичная паспортизация помещения');
       return newWarehouse;
     }
     try {
       const res = await api.post('/api/premises', warehouseData);
       setPremises((prev) => [...prev, res]);
+      pushStatusEvent(res.id, res.status || 'Свободен', 'Первичная паспортизация помещения');
       return res;
     } catch (error) {
       toast.error(error.message);
@@ -156,11 +201,17 @@ export function AppProvider({ children }) {
   const updateWarehouse = async (id, data) => {
     if (isDemoMode) {
       setPremises((prev) => prev.map((p) => (String(p.id) === String(id) ? { ...p, ...data } : p)));
+      if (data.status) {
+        pushStatusEvent(id, data.status, data.status === 'Ремонт' ? 'Склад переведён на ремонт' : 'Склад возвращён в оборот');
+      }
       return;
     }
     try {
       const res = await api.patch(`/api/premises/${id}`, data);
       setPremises((prev) => prev.map((p) => (String(p.id) === String(id) ? res : p)));
+      if (data.status) {
+        pushStatusEvent(id, data.status, data.status === 'Ремонт' ? 'Склад переведён на ремонт' : 'Склад возвращён в оборот');
+      }
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -191,21 +242,52 @@ export function AppProvider({ children }) {
 
   // === КОНТРАГЕНТЫ ===
   const addTenant = async (tenantData) => {
+    const { login: accountLogin, password: accountPassword, ...companyData } = tenantData;
+
     if (isDemoMode) {
       const newId = `t${Date.now()}`;
       const newTenant = {
-        ...tenantData,
+        ...companyData,
         id: newId,
         reliability_status: 'Благонадежный / Рекомендован',
         debt_amount: 0,
         rental_history: [],
       };
       setTenants((prev) => [...prev, newTenant]);
+      if (accountLogin) {
+        registerDemoAccount({
+          username: accountLogin,
+          password: accountPassword || '123456',
+          user: {
+            id: `u-${Date.now()}`,
+            name: companyData.contact_name || companyData.name,
+            full_name: companyData.contact_name || companyData.name,
+            role: 'tenant',
+            phone: companyData.phone,
+            email: companyData.email,
+            organization: companyData.name,
+            tenant_id: newId,
+          },
+        });
+      }
       return newId;
     }
     try {
-      const res = await api.post('/api/tenants', tenantData);
+      const res = await api.post('/api/tenants', companyData);
       setTenants((prev) => [...prev, res]);
+
+      if (accountLogin) {
+        await api.post('/api/users', {
+          username: accountLogin.trim(),
+          password: accountPassword || '123456',
+          role: 'tenant',
+          full_name: companyData.contact_name || companyData.name,
+          phone: companyData.phone,
+          email: companyData.email,
+          organization: companyData.name,
+          tenant_id: Number(res.id),
+        });
+      }
       return res.id;
     } catch (error) {
       toast.error(error.message);
@@ -213,14 +295,35 @@ export function AppProvider({ children }) {
     }
   };
 
-  const updateTenantStatus = async (id, newStatus) => {
+  const updateTenant = async (id, data) => {
     if (isDemoMode) {
-      setTenants((prev) => prev.map((t) => (String(t.id) === String(id) ? { ...t, reliability_status: newStatus } : t)));
+      setTenants((prev) => prev.map((t) => (String(t.id) === String(id) ? { ...t, ...data } : t)));
       return;
     }
     try {
-      const res = await api.patch(`/api/tenants/${id}`, { reliability_status: newStatus });
+      const res = await api.patch(`/api/tenants/${id}`, data);
       setTenants((prev) => prev.map((t) => (String(t.id) === String(id) ? res : t)));
+    } catch (error) {
+      toast.error(error.message);
+      throw error;
+    }
+  };
+
+  const updateTenantStatus = async (id, newStatus) => {
+    return updateTenant(id, { reliability_status: newStatus });
+  };
+
+  // === СБРОС ПАРОЛЯ АДМИНИСТРАТОРОМ (ДЛЯ АРЕНДАТОРА ИЛИ РАБОЧЕГО) ===
+  const resetUserPassword = async ({ tenant_id, worker_id, new_password }) => {
+    if (isDemoMode) {
+      resetDemoPassword({ tenant_id, worker_id, new_password });
+      return;
+    }
+    try {
+      const payload = { new_password };
+      if (tenant_id != null) payload.tenant_id = Number(tenant_id);
+      else if (worker_id != null) payload.worker_id = Number(worker_id);
+      await api.post('/api/users/reset-password', payload);
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -311,6 +414,7 @@ export function AppProvider({ children }) {
       setPremises((prev) => prev.map((p) => (
         String(p.id) === String(premisesId) ? { ...p, status: 'Занят', contract: contractId } : p
       )));
+      pushStatusEvent(premisesId, 'Занят', 'Активирован договор аренды');
       setTenants((prev) => prev.map((t) => {
         if (String(t.id) === String(tenantId)) {
           const alreadyHasOpen = (t.rental_history || []).some(
@@ -335,6 +439,7 @@ export function AppProvider({ children }) {
       setPremises((prev) => prev.map((p) => (
         String(p.id) === String(premisesId) ? { ...p, status: 'Занят', contract: contractId } : p
       )));
+      pushStatusEvent(premisesId, 'Занят', 'Активирован договор аренды');
       refreshPnL();
       if (user?.role === 'manager') {
         const updatedTenants = await api.get('/api/tenants');
@@ -354,6 +459,7 @@ export function AppProvider({ children }) {
       setPremises((prev) => prev.map((p) => (
         String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p
       )));
+      pushStatusEvent(premisesId, 'Свободен', 'Договор аренды расторгнут');
       setTenants((prev) => prev.map((t) => {
         if (String(t.id) === String(tenantId)) {
           const updatedHistory = (t.rental_history || []).map((h) => (
@@ -373,6 +479,7 @@ export function AppProvider({ children }) {
       setPremises((prev) => prev.map((p) => (
         String(p.id) === String(premisesId) ? { ...p, status: 'Свободен', contract: null } : p
       )));
+      pushStatusEvent(premisesId, 'Свободен', 'Договор аренды расторгнут');
       refreshPnL();
       if (user?.role === 'manager') {
         const updatedTenants = await api.get('/api/tenants');
@@ -396,14 +503,18 @@ export function AppProvider({ children }) {
     }
   };
 
-  const downloadSummaryReportPdf = async (complexName) => {
+  const downloadSummaryReportPdf = async (complexName, monthArg) => {
+    const targetMonth = monthArg || selectedMonth || CURRENT_MONTH;
     if (isDemoMode) {
-      toast.success('Отчет сформирован (Демо-режим)');
+      toast.success(`Отчет за ${targetMonth} сформирован (Демо-режим)`);
       return;
     }
     try {
-      const complexParam = complexName === ALL_COMPLEXES ? '' : `?complex=${encodeURIComponent(complexName)}`;
-      await api.downloadBlob(`/api/finance/report/pdf${complexParam}`, 'report.pdf');
+      const params = new URLSearchParams();
+      if (targetMonth) params.set('month', targetMonth);
+      if (complexName && complexName !== ALL_COMPLEXES) params.set('complex', complexName);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      await api.downloadBlob(`/api/finance/report/pdf${qs}`, `sklad-report-${targetMonth}.pdf`);
     } catch (error) {
       toast.error('Не удалось скачать отчет: ' + error.message);
     }
@@ -414,6 +525,23 @@ export function AppProvider({ children }) {
     if (isDemoMode) {
       const newId = `w${Date.now()}`;
       setWorkers((prev) => [...prev, { ...workerData, id: newId, is_active: true }]);
+      if (workerData.login) {
+        registerDemoAccount({
+          username: workerData.login,
+          password: workerData.password || '123456',
+          user: {
+            id: `u-${Date.now()}`,
+            name: workerData.full_name,
+            full_name: workerData.full_name,
+            role: 'worker',
+            phone: workerData.phone,
+            email: '',
+            organization: 'ООО «УК СкладСервис»',
+            worker_id: newId,
+            specialty: workerData.specialty,
+          },
+        });
+      }
       return newId;
     }
     try {
@@ -440,24 +568,27 @@ export function AppProvider({ children }) {
     }
   };
 
-  const toggleWorkerActive = async (workerId, isActive) => {
+  const updateWorker = async (workerId, data) => {
     if (isDemoMode) {
-      setWorkers((prev) => prev.map((w) => (String(w.id) === String(workerId) ? { ...w, is_active: isActive } : w)));
-      toast.success(isActive ? 'Сотрудник восстановлен' : 'Сотрудник отправлен в архив');
+      setWorkers((prev) => prev.map((w) => (String(w.id) === String(workerId) ? { ...w, ...data } : w)));
       return;
     }
     try {
-      await api.patch(`/api/workers/${workerId}`, { is_active: isActive });
-      setWorkers((prev) => prev.map((w) => (String(w.id) === String(workerId) ? { ...w, is_active: isActive } : w)));
-      toast.success(isActive ? 'Сотрудник восстановлен' : 'Сотрудник отправлен в архив');
+      const res = await api.patch(`/api/workers/${workerId}`, data);
+      setWorkers((prev) => prev.map((w) => (String(w.id) === String(workerId) ? res : w)));
     } catch (error) {
       toast.error(error.message);
       throw error;
     }
   };
 
+  const toggleWorkerActive = async (workerId, isActive) => {
+    await updateWorker(workerId, { is_active: isActive });
+    toast.success(isActive ? 'Сотрудник восстановлен' : 'Сотрудник отправлен в архив');
+  };
+
   const getWorkerStats = (workerId) => {
-    const workerFromApi = workers.find(w => String(w.id) === String(workerId));
+    const workerFromApi = workers.find((w) => String(w.id) === String(workerId));
     if (!isDemoMode && workerFromApi) {
       return {
         inProgress: workerFromApi.in_progress || 0,
@@ -465,10 +596,10 @@ export function AppProvider({ children }) {
         avgRating: workerFromApi.avg_rating || 0,
       };
     }
-    const workerRequests = requests.filter(r => String(r.worker_id) === String(workerId));
-    const inProgress = workerRequests.filter(r => ['В работе', 'Новая', 'На проверке'].includes(r.status)).length;
-    const completed = workerRequests.filter(r => r.status === 'Выполнено').length;
-    const rated = workerRequests.filter(r => r.status === 'Выполнено' && r.quality_rating != null);
+    const workerRequests = requests.filter((r) => String(r.worker_id) === String(workerId));
+    const inProgress = workerRequests.filter((r) => ['В работе', 'Новая', 'На проверке'].includes(r.status)).length;
+    const completed = workerRequests.filter((r) => r.status === 'Выполнено').length;
+    const rated = workerRequests.filter((r) => r.status === 'Выполнено' && r.quality_rating != null);
     const avgRating = rated.length > 0 ? rated.reduce((sum, r) => sum + Number(r.quality_rating), 0) / rated.length : 0;
     return { inProgress, completed, avgRating };
   };
@@ -754,15 +885,15 @@ export function AppProvider({ children }) {
   };
 
   const value = {
-    premises, tenants, contracts, meters, readings, requests, workers, pnl,
-    activeComplex, setActiveComplex, isLoading,
-    addWarehouse, updateWarehouse, addTenant, updateTenantStatus,
+    premises, tenants, contracts, meters, readings, requests, workers, statusEvents, pnl,
+    activeComplex, setActiveComplex, selectedMonth, setSelectedMonth, isLoading,
+    addWarehouse, updateWarehouse, addTenant, updateTenant, updateTenantStatus,
     createContract, scheduleMeeting, uploadScan, activateContract, terminateContract,
     downloadContractPdf, downloadSummaryReportPdf,
     addMeter, addReading, acceptReading, rejectReading,
     createRequest, updateRequestCost, completeRequest, cancelRequest,
-    addWorker, toggleWorkerActive, assignWorkerToRequest, workerTakeRequest, workerSubmitResult, managerReviewRequest,
-    getWorkerStats, resetData,
+    addWorker, updateWorker, toggleWorkerActive, assignWorkerToRequest, workerTakeRequest, workerSubmitResult, managerReviewRequest,
+    resetUserPassword, getWorkerStats, resetData,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

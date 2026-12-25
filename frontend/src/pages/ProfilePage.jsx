@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Key, Building2, MapPin,
-  RotateCcw, Phone, Mail, Briefcase, HardHat, Star, CheckCircle2, Clock,
+  RotateCcw, Phone, Mail, Briefcase, HardHat, Star, CheckCircle2, Clock, Edit2, Check, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
@@ -15,11 +15,32 @@ import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import Input from '../components/ui/Input';
 
+function formatPhoneMask(rawValue) {
+  let digits = rawValue.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits[0] === '8' || digits[0] === '7') {
+    digits = '7' + digits.slice(1);
+  } else {
+    digits = '7' + digits;
+  }
+  digits = digits.slice(0, 11);
+
+  let formatted = '+7';
+  if (digits.length > 1) formatted += ' (' + digits.slice(1, 4);
+  if (digits.length >= 4) formatted += ')';
+  if (digits.length > 4) formatted += ' ' + digits.slice(4, 7);
+  if (digits.length > 7) formatted += '-' + digits.slice(7, 9);
+  if (digits.length > 9) formatted += '-' + digits.slice(9, 11);
+  return formatted;
+}
+
 function ChangePasswordModal({ isOpen, onClose }) {
+  const { updateProfile } = useAuth();
   const toast = useToast();
   const [formData, setFormData] = useState({ current: '', newPass: '', confirm: '' });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (formData.newPass !== formData.confirm) {
       toast.error('Новые пароли не совпадают');
@@ -29,20 +50,50 @@ function ChangePasswordModal({ isOpen, onClose }) {
       toast.error('Пароль должен содержать минимум 6 символов');
       return;
     }
-    toast.success('Пароль успешно изменен');
-    setFormData({ current: '', newPass: '', confirm: '' });
-    onClose();
+
+    setIsSubmitting(true);
+    try {
+      await updateProfile({
+        current_password: formData.current,
+        new_password: formData.newPass,
+      });
+      toast.success('Пароль успешно изменён');
+      setFormData({ current: '', newPass: '', confirm: '' });
+      onClose();
+    } catch (err) {
+      toast.error(err.message || 'Не удалось сменить пароль');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Смена пароля" size="sm">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Input label="Текущий пароль" type="password" value={formData.current} onChange={(e) => setFormData({ ...formData, current: e.target.value })} required />
-        <Input label="Новый пароль" type="password" value={formData.newPass} onChange={(e) => setFormData({ ...formData, newPass: e.target.value })} required />
-        <Input label="Повторите новый пароль" type="password" value={formData.confirm} onChange={(e) => setFormData({ ...formData, confirm: e.target.value })} required />
+        <Input
+          label="Текущий пароль *"
+          type="password"
+          value={formData.current}
+          onChange={(e) => setFormData({ ...formData, current: e.target.value })}
+          required
+        />
+        <Input
+          label="Новый пароль (от 6 символов) *"
+          type="password"
+          value={formData.newPass}
+          onChange={(e) => setFormData({ ...formData, newPass: e.target.value })}
+          required
+        />
+        <Input
+          label="Повторите новый пароль *"
+          type="password"
+          value={formData.confirm}
+          onChange={(e) => setFormData({ ...formData, confirm: e.target.value })}
+          required
+        />
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-6">
-          <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
-          <Button type="submit" variant="primary">Сохранить</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Отмена</Button>
+          <Button type="submit" variant="primary" isLoading={isSubmitting}>Сохранить</Button>
         </div>
       </form>
     </Modal>
@@ -68,10 +119,15 @@ const formatPremiseTitle = (p) => {
 };
 
 export default function ProfilePage() {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, updateProfile } = useAuth();
   const { contracts, premises, tenants, workers, getWorkerStats, resetData } = useAppContext();
   const navigate = useNavigate();
+  const toast = useToast();
+
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [isEditingContacts, setIsEditingContacts] = useState(false);
+  const [isSavingContacts, setIsSavingContacts] = useState(false);
+  const [contactData, setContactData] = useState({ phone: '', email: '' });
 
   const isManager = user?.role === ROLE.MANAGER;
   const isWorker = user?.role === ROLE.WORKER;
@@ -119,6 +175,37 @@ export default function ProfilePage() {
     return getWorkerStats(user.worker_id);
   }, [isWorker, user, getWorkerStats]);
 
+  const handleStartEditContacts = () => {
+    setContactData({
+      phone: user?.phone || '',
+      email: user?.email || '',
+    });
+    setIsEditingContacts(true);
+  };
+
+  const handleSaveContacts = async (e) => {
+    e.preventDefault();
+    const phoneDigits = contactData.phone.replace(/\D/g, '');
+    if (contactData.phone && phoneDigits.length !== 11) {
+      toast.error('Номер телефона должен содержать 11 цифр');
+      return;
+    }
+
+    setIsSavingContacts(true);
+    try {
+      await updateProfile({
+        phone: contactData.phone.trim(),
+        email: contactData.email.trim(),
+      });
+      setIsEditingContacts(false);
+      toast.success('Контактные данные обновлены');
+    } catch (err) {
+      toast.error(err.message || 'Ошибка обновления контактов');
+    } finally {
+      setIsSavingContacts(false);
+    }
+  };
+
   const handleBack = () => {
     if (isManager) navigate('/manager/warehouses');
     else if (isWorker) navigate('/worker/tasks');
@@ -150,19 +237,55 @@ export default function ProfilePage() {
                 </Badge>
               </div>
 
-              <div className="space-y-3 text-sm text-slate-600">
-                {isWorker && workerData && (
-                  <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3">
-                    <HardHat className="w-4 h-4 text-slate-400" /> {workerData.specialty}
+              {!isEditingContacts ? (
+                <div className="space-y-3 text-sm text-slate-600">
+                  {isWorker && workerData && (
+                    <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3">
+                      <HardHat className="w-4 h-4 text-slate-400" /> {workerData.specialty}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
+                    <Phone className="w-4 h-4 text-slate-400" /> {user?.phone || 'Не указан'}
                   </div>
-                )}
-                <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
-                  <Phone className="w-4 h-4 text-slate-400" /> {user?.phone || 'Не указан'}
+                  <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
+                    <Mail className="w-4 h-4 text-slate-400" /> {user?.email || 'Не указан'}
+                  </div>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={handleStartEditContacts}
+                      className="text-xs text-indigo-600 hover:text-indigo-800 font-medium inline-flex items-center gap-1"
+                    >
+                      <Edit2 className="w-3 h-3" /> Изменить контакты
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center justify-center sm:justify-start md:justify-center gap-3 break-all">
-                  <Mail className="w-4 h-4 text-slate-400" /> {user?.email || 'Не указан'}
-                </div>
-              </div>
+              ) : (
+                <form onSubmit={handleSaveContacts} className="space-y-2.5 text-left pt-2 border-t border-slate-100 animate-fade-in">
+                  <Input
+                    label="Телефон"
+                    type="tel"
+                    value={contactData.phone}
+                    onChange={(e) => setContactData({ ...contactData, phone: formatPhoneMask(e.target.value) })}
+                    placeholder="+7 (999) 000-00-00"
+                  />
+                  <Input
+                    label="Email"
+                    type="email"
+                    value={contactData.email}
+                    onChange={(e) => setContactData({ ...contactData, email: e.target.value })}
+                    placeholder="mail@example.ru"
+                  />
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button type="button" variant="ghost" size="sm" icon={<X className="w-3.5 h-3.5" />} onClick={() => setIsEditingContacts(false)} disabled={isSavingContacts}>
+                      Отмена
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" icon={<Check className="w-3.5 h-3.5" />} isLoading={isSavingContacts}>
+                      Сохранить
+                    </Button>
+                  </div>
+                </form>
+              )}
 
               <div className="mt-6">
                 <Button
