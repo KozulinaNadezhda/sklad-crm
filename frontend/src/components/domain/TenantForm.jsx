@@ -6,7 +6,6 @@ import Input from '../ui/Input';
 import Select from '../ui/Select';
 import Button from '../ui/Button';
 
-// Форматирование телефона в +7 (XXX) XXX-XX-XX
 function formatPhoneMask(rawValue) {
   let digits = rawValue.replace(/\D/g, '');
   if (!digits) return '';
@@ -45,6 +44,8 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
     contact_name: '',
     phone: '',
     email: '',
+    login: '',
+    password: '123456',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -83,6 +84,15 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
       return;
     }
 
+    if (!formData.login.trim()) {
+      toast.error('Укажите логин для входа арендатора');
+      return;
+    }
+    if (formData.password.length < 6) {
+      toast.error('Пароль должен содержать минимум 6 символов');
+      return;
+    }
+
     const rawName = formData.name.trim();
     const prefixRegex = /^(ООО|АО|ИП)\s+/i;
     const fullOrgName = prefixRegex.test(rawName) ? rawName : `${formData.type} ${rawName}`;
@@ -92,8 +102,9 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
       const newId = await addTenant({
         ...formData,
         name: fullOrgName,
+        login: formData.login.trim(),
       });
-      toast.success('Новый арендатор успешно добавлен');
+      toast.success('Арендатор и его аккаунт для входа успешно созданы');
 
       if (onTenantAdded) {
         onTenantAdded(newId);
@@ -102,7 +113,7 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
 
       setFormData({
         type: 'ООО', name: '', inn: '', kpp: '', legal_address: '',
-        contact_name: '', phone: '', email: '',
+        contact_name: '', phone: '', email: '', login: '', password: '123456',
       });
     } catch {
       // Ошибка обрабатывается в контексте
@@ -194,6 +205,31 @@ export default function TenantForm({ isOpen, onClose, onTenantAdded }) {
           placeholder="mail@company.ru"
           required
         />
+
+        <div className="pt-3 border-t border-slate-200 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Логин для входа *"
+              name="login"
+              value={formData.login}
+              onChange={handleChange}
+              placeholder="Например: romashka"
+              required
+            />
+            <Input
+              label="Временный пароль *"
+              name="password"
+              type="text"
+              value={formData.password}
+              onChange={handleChange}
+              required
+            />
+          </div>
+          <div className="bg-blue-50 text-blue-800 p-3 rounded-lg text-xs">
+            <p className="font-semibold mb-0.5">Доступ в личный кабинет</p>
+            <p>Арендатор сможет войти на сайт по этому логину и паролю и при желании сменить пароль в профиле.</p>
+          </div>
+        </div>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 mt-6">
           <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Отмена</Button>
