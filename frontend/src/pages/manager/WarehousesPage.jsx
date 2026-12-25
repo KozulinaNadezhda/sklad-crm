@@ -1,11 +1,11 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, RotateCcw, FileText, ExternalLink, Download } from 'lucide-react';
+import { Plus, Search, RotateCcw, FileText, ExternalLink, Download, Calendar } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { formatArea } from '../../utils/format';
-import { 
-  TEMP_MODES, TEMP_MODE_LABELS, PAGE_SIZE, WAREHOUSE_STATUS
+import {
+  TEMP_MODES, TEMP_MODE_LABELS, PAGE_SIZE, WAREHOUSE_STATUS,
 } from '../../utils/constants';
 import PnLSummary from '../../components/domain/PnLSummary';
 import WarehouseForm from '../../components/domain/WarehouseForm';
@@ -25,7 +25,10 @@ const STATUS_VARIANTS = {
 };
 
 export default function WarehousesPage() {
-  const { premises, contracts, activeComplex, downloadSummaryReportPdf, downloadContractPdf } = useAppContext();
+  const {
+    premises, contracts, activeComplex, selectedMonth, setSelectedMonth,
+    downloadSummaryReportPdf, downloadContractPdf,
+  } = useAppContext();
   const toast = useToast();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -36,13 +39,12 @@ export default function WarehousesPage() {
   const [filterStatus, setFilterStatus] = useState('');
   const [filterTemp, setFilterTemp] = useState('');
 
-  // Динамический список корпусов в зависимости от выбранного комплекса
   const availableBuildings = useMemo(() => {
-    const filtered = activeComplex === 'Все комплексы' 
-      ? premises 
-      : premises.filter(p => p.complex === activeComplex);
-    
-    return ['Все корпуса', ...new Set(filtered.map(p => p.building).filter(Boolean))];
+    const filtered = activeComplex === 'Все комплексы'
+      ? premises
+      : premises.filter((p) => p.complex === activeComplex);
+
+    return ['Все корпуса', ...new Set(filtered.map((p) => p.building).filter(Boolean))];
   }, [premises, activeComplex]);
 
   const resetFilters = () => {
@@ -56,14 +58,14 @@ export default function WarehousesPage() {
   const handleDownloadPdf = async () => {
     setIsDownloading(true);
     try {
-      await downloadSummaryReportPdf(activeComplex);
+      await downloadSummaryReportPdf(activeComplex, selectedMonth);
     } finally {
       setIsDownloading(false);
     }
   };
 
-  const handleContractPdf = async (premises) => {
-    const contractId = typeof premises.contract === 'object' ? premises.contract?.id : premises.contract;
+  const handleContractPdf = async (p) => {
+    const contractId = typeof p.contract === 'object' ? p.contract?.id : p.contract;
     if (!contractId) {
       toast.error('У этого помещения нет договора');
       return;
@@ -75,7 +77,6 @@ export default function WarehousesPage() {
     return premises.filter((p) => {
       if (activeComplex !== 'Все комплексы' && p.complex !== activeComplex) return false;
       if (search && !p.number.toLowerCase().includes(search.toLowerCase())) return false;
-      // Обрабатываем "Все корпуса"
       if (filterBuilding && filterBuilding !== 'Все корпуса' && p.building !== filterBuilding) return false;
       if (filterStatus && p.status !== filterStatus) return false;
       if (filterTemp && p.temp_mode !== filterTemp) return false;
@@ -86,13 +87,18 @@ export default function WarehousesPage() {
   const totalPages = Math.ceil(filteredPremises.length / PAGE_SIZE);
   const currentPremises = filteredPremises.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  const formatPremiseTitle = (p) => {
+    if (!p?.number) return 'Бокс';
+    return String(p.number).toLowerCase().includes('бокс') ? p.number : `Бокс ${p.number}`;
+  };
+
   const renderContractColumn = (p) => {
     if (p.status === 'Ремонт' || p.status === 'Аварийное') {
       return <span className="text-slate-400 font-medium">—</span>;
     }
 
     const contractId = typeof p.contract === 'object' ? p.contract?.id : p.contract;
-    const contract = contractId ? contracts.find(c => String(c.id) === String(contractId)) : null;
+    const contract = contractId ? contracts.find((c) => String(c.id) === String(contractId)) : null;
 
     if (p.status === 'Свободен' && !contract) {
       return (
@@ -105,7 +111,7 @@ export default function WarehousesPage() {
     if (contract && (contract.status === 'draft' || contract.status === 'signing_scheduled')) {
       const label = contract.status === 'draft' ? 'Черновик' : 'Встреча';
       return (
-        <button 
+        <button
           onClick={() => handleContractPdf(p)}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-600 hover:text-orange-800 bg-orange-50 px-2.5 py-1 rounded-md transition"
         >
@@ -116,7 +122,7 @@ export default function WarehousesPage() {
 
     if (contract && contract.status === 'active') {
       return (
-        <button 
+        <button
           onClick={() => handleContractPdf(p)}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md transition"
         >
@@ -134,16 +140,26 @@ export default function WarehousesPage() {
 
   return (
     <div className="animate-fade-in pb-10">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Складские помещения</h1>
           <p className="text-sm text-slate-500 mt-1">Реестр объектов, техническая паспортизация и аренда</p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          <Button 
-            variant="secondary" 
-            icon={<Download className="w-4 h-4" />} 
-            onClick={handleDownloadPdf} 
+        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-sm">
+            <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value || new Date().toISOString().slice(0, 7))}
+              title="Период P&L и отчёта"
+              className="text-sm font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer w-full sm:w-auto"
+            />
+          </div>
+          <Button
+            variant="secondary"
+            icon={<Download className="w-4 h-4" />}
+            onClick={handleDownloadPdf}
             isLoading={isDownloading}
             className="w-full sm:w-auto justify-center"
           >
@@ -159,38 +175,38 @@ export default function WarehousesPage() {
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft mb-6 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
         <div className="w-full lg:w-64">
-          <Input 
-            placeholder="Поиск по номеру..." 
+          <Input
+            placeholder="Поиск по номеру..."
             icon={<Search className="w-4 h-4" />}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
-        
+
         <div className="w-full lg:w-48">
-          <Select 
+          <Select
             placeholder="Все корпуса"
             value={filterBuilding}
             onChange={(e) => { setFilterBuilding(e.target.value); setPage(1); }}
-            options={availableBuildings.map(b => ({ value: b, label: b }))}
+            options={availableBuildings.map((b) => ({ value: b, label: b }))}
           />
         </div>
 
         <div className="w-full lg:w-44">
-          <Select 
+          <Select
             placeholder="Все статусы"
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
-            options={Object.values(WAREHOUSE_STATUS).map(s => ({ value: s, label: s }))}
+            options={Object.values(WAREHOUSE_STATUS).map((s) => ({ value: s, label: s }))}
           />
         </div>
 
         <div className="w-full lg:w-48">
-          <Select 
+          <Select
             placeholder="Все режимы"
             value={filterTemp}
             onChange={(e) => { setFilterTemp(e.target.value); setPage(1); }}
-            options={TEMP_MODES.map(t => ({ value: t.value, label: t.label }))}
+            options={TEMP_MODES.map((t) => ({ value: t.value, label: t.label }))}
           />
         </div>
 
@@ -241,18 +257,18 @@ export default function WarehousesPage() {
           </div>
 
           <div className="md:hidden flex flex-col gap-3">
-            {currentPremises.map(p => (
+            {currentPremises.map((p) => (
               <div key={p.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-soft flex flex-col gap-3">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h3 className="font-bold text-lg text-slate-900">Бокс {p.number}</h3>
+                    <h3 className="font-bold text-lg text-slate-900">{formatPremiseTitle(p)}</h3>
                     <p className="text-sm text-slate-500">{p.building} · {p.complex}</p>
                   </div>
                   <Badge variant={STATUS_VARIANTS[p.status] || 'neutral'}>
                     {p.status}
                   </Badge>
                 </div>
-                
+
                 <div className="grid grid-cols-2 gap-2 text-sm bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                   <div>
                     <span className="text-slate-400 text-xs block mb-0.5">Площадь</span>
@@ -282,16 +298,16 @@ export default function WarehousesPage() {
             <span className="text-sm text-slate-500">
               Всего найдено: <span className="font-semibold text-slate-900">{filteredPremises.length}</span> помещений
             </span>
-            <Pagination 
-              currentPage={page} 
-              totalPages={totalPages} 
-              onPageChange={setPage} 
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
             />
           </div>
         </div>
       ) : (
-        <EmptyState 
-          title="Помещения не найдены" 
+        <EmptyState
+          title="Помещения не найдены"
           description="По вашему запросу нет подходящих складов. Попробуйте изменить фильтры."
           action={<Button onClick={resetFilters} variant="secondary">Сбросить фильтры</Button>}
         />
